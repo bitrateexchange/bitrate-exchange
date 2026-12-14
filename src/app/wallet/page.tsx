@@ -445,10 +445,40 @@ export default function WalletPage() {
   );
 
   return (
-    <div className="mx-auto flex max-w-[1360px] flex-col gap-6 lg:flex-row">
-      {/* LEFT SIDEBAR NAVIGATION (Matches Binance Account Sidebar, without Rewards/Referral/Margin/KYC) */}
-      <aside className="w-full shrink-0 lg:w-60">
-        <nav className="flex flex-wrap gap-1 rounded-xl border border-[#2b3139] bg-[#181a20] p-2.5 lg:flex-col lg:space-y-1">
+    <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-4 lg:flex-row lg:gap-6">
+      {/* MOBILE HORIZONTAL NAVIGATION BAR */}
+      <div className="lg:hidden">
+        <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto rounded-xl border border-[#2b3139] bg-[#181a20] p-1.5 whitespace-nowrap">
+          {(
+            [
+              ["dashboard", "Dashboard"],
+              ["assets-overview", "Assets"],
+              ["assets-spot", "Spot"],
+              ["deposit-addresses", "Deposit"],
+              ["orders", "Orders"],
+              ["account", "Account"],
+              ["settings", "Settings"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setSection(key)}
+              className={`shrink-0 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                section === key
+                  ? "bg-[#2b3139] text-[#f0b90b]"
+                  : "text-[#848e9c] hover:text-[#eaecef]"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* DESKTOP LEFT SIDEBAR NAVIGATION (Matches Binance Account Sidebar) */}
+      <aside className="hidden w-60 shrink-0 lg:block">
+        <nav className="flex flex-col space-y-1 rounded-xl border border-[#2b3139] bg-[#181a20] p-2.5">
           <button
             type="button"
             onClick={() => setSection("dashboard")}

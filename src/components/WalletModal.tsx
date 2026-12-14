@@ -275,10 +275,12 @@ export function WalletModal() {
           },
         });
         googleBtnRef.current.innerHTML = "";
+        const availableWidth = googleBtnRef.current.parentElement?.clientWidth ?? 320;
+        const buttonWidth = Math.min(340, Math.max(230, availableWidth - 8));
         g.accounts.id.renderButton(googleBtnRef.current, {
           theme: "filled_black",
           size: "large",
-          width: 360,
+          width: buttonWidth,
           text: "continue_with",
         });
       }
@@ -476,8 +478,8 @@ export function WalletModal() {
               </div>
 
               {googleClientId ? (
-                <div className="flex flex-col items-center space-y-2 py-2">
-                  <div ref={googleBtnRef} />
+                <div className="flex w-full flex-col items-center justify-center overflow-hidden py-2">
+                  <div ref={googleBtnRef} className="max-w-full overflow-hidden" />
                 </div>
               ) : (
                 <button
