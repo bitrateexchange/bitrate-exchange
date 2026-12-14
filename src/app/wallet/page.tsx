@@ -148,7 +148,27 @@ export default function WalletPage() {
 
   const dashboardMarketRows = useMemo(() => {
     if (mktTab === "holding") {
-      return coins.filter((c) => (sandboxBalances[c.symbol.toUpperCase()] ?? 0) > 0).slice(0, 12);
+      const heldCoins = coins.filter((c) => (sandboxBalances[c.symbol.toUpperCase()] ?? 0) > 0);
+      if ((sandboxBalances.BRT ?? 0) > 0 && !heldCoins.some((c) => c.symbol.toUpperCase() === "BRT")) {
+        heldCoins.push({
+          id: "bitrate-token",
+          symbol: "brt",
+          name: "Bitrate Token",
+          image: "/bitrate-logo.png",
+          current_price: 0,
+          market_cap: 0,
+          market_cap_rank: 9999,
+          total_volume: 0,
+          high_24h: 0,
+          low_24h: 0,
+          price_change_percentage_24h: 0,
+          circulating_supply: 0,
+          total_supply: null,
+          max_supply: null,
+          ath: 0,
+        });
+      }
+      return heldCoins.slice(0, 12);
     }
     if (mktTab === "favorite") {
       return coins.filter((c) => favorites.includes(c.id)).slice(0, 12);
@@ -263,6 +283,19 @@ export default function WalletPage() {
               {hideBalances ? "******" : "+ $0.00 (0.00%)"}
             </span>
           </div>
+          {account && (
+            <div className="mt-3.5 inline-flex flex-wrap items-center gap-2.5 rounded-lg border border-[#f0b90b]/35 bg-[#f0b90b]/10 px-3 py-1.5 text-xs">
+              <CoinIcon src="/bitrate-logo.png" symbol="BRT" size={18} />
+              <span className="font-semibold text-[#eaecef]">Bitrate Token:</span>
+              <span className="font-mono font-bold text-[#f0b90b]">
+                {hideBalances ? "**** BRT" : `${(sandboxBalances.BRT ?? 0).toLocaleString()} BRT`}
+              </span>
+              <span className="text-[11px] text-[#848e9c]">($0.00 Pre-Launch)</span>
+              <Link href="/brt" className="font-semibold text-[#f0b90b] hover:underline">
+                View →
+              </Link>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -833,26 +866,31 @@ export default function WalletPage() {
                     ) : (
                       dashboardMarketRows.map((c) => {
                         const ch = c.price_change_percentage_24h ?? 0;
+                        const isBrt = c.symbol.toUpperCase() === "BRT";
                         return (
                           <tr key={c.id} className="transition hover:bg-[#1e2329]">
                             <td className="py-3">
                               <Link
-                                href={`/coin/${encodeURIComponent(c.id)}`}
+                                href={isBrt ? "/brt" : `/coin/${encodeURIComponent(c.id)}`}
                                 className="flex items-center gap-3"
                               >
                                 <CoinIcon src={c.image} symbol={c.symbol} size={28} />
                                 <div>
                                   <div className="font-bold uppercase text-[#eaecef]">{c.symbol}</div>
-                                  <div className="text-xs text-[#848e9c]">{c.name}</div>
+                                  <div className="text-xs text-[#848e9c]">
+                                    {isBrt
+                                      ? `${(sandboxBalances.BRT ?? 0).toLocaleString()} BRT • ${c.name}`
+                                      : c.name}
+                                  </div>
                                 </div>
                               </Link>
                             </td>
                             <td className="py-3 text-right font-mono tabular-nums">
                               <div className="font-semibold text-[#eaecef]">
-                                {formatPricePlain(c.current_price)}
+                                {isBrt ? "$0.00" : formatPricePlain(c.current_price)}
                               </div>
                               <div className="text-xs text-[#848e9c]">
-                                {formatMoney(c.current_price)}
+                                {isBrt ? "Pre-Launch" : formatMoney(c.current_price)}
                               </div>
                             </td>
                             <td
@@ -860,15 +898,24 @@ export default function WalletPage() {
                                 ch >= 0 ? "text-[#0ecb81]" : "text-[#f6465d]"
                               }`}
                             >
-                              {formatPercent(ch)}
+                              {isBrt ? "—" : formatPercent(ch)}
                             </td>
                             <td className="py-3 text-right">
-                              <Link
-                                href={`/trade?coin=${encodeURIComponent(c.id)}`}
-                                className="font-medium text-[#eaecef] underline decoration-[#474d57] underline-offset-4 hover:text-[#f0b90b]"
-                              >
-                                Trade
-                              </Link>
+                              {isBrt ? (
+                                <Link
+                                  href="/brt"
+                                  className="font-medium text-[#f0b90b] underline decoration-[#f0b90b]/40 underline-offset-4 hover:text-[#fcd535]"
+                                >
+                                  View BRT
+                                </Link>
+                              ) : (
+                                <Link
+                                  href={`/trade?coin=${encodeURIComponent(c.id)}`}
+                                  className="font-medium text-[#eaecef] underline decoration-[#474d57] underline-offset-4 hover:text-[#f0b90b]"
+                                >
+                                  Trade
+                                </Link>
+                              )}
                             </td>
                           </tr>
                         );

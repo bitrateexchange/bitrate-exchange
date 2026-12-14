@@ -43,7 +43,7 @@ export function MarketsDashboard() {
   const [search, setSearch] = useState("");
   const [dexResults, setDexResults] = useState<MarketCoin[]>([]);
   const [dexSearching, setDexSearching] = useState(false);
-  const [tab, setTab] = useState<FilterTab>("top100");
+  const [tab, setTab] = useState<FilterTab>("all");
   const [sortBy, setSortBy] = useState<"rank" | "price" | "change24h" | "volume">("rank");
   const [sortAsc, setSortAsc] = useState(true);
 
