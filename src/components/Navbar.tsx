@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Globe, Moon, Search, Sun, User, Wallet } from "lucide-react";
+import { Globe, Menu, Moon, Search, Sun, User, Wallet, X } from "lucide-react";
 import { shortenAddress } from "@/lib/format";
 import type { MarketCoin } from "@/lib/types";
 import { useMarketsList } from "@/lib/useMarketsList";
@@ -25,8 +25,9 @@ export function Navbar() {
   const [dexHits, setDexHits] = useState<MarketCoin[]>([]);
   const [searchingDex, setSearchingDex] = useState(false);
 
-  // Language & Currency Popover state (matches Binance Globe popover)
+  // Language & Currency Popover + Mobile Drawer state
   const [localeOpen, setLocaleOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [langFilter, setLangFilter] = useState("");
   const [currFilter, setCurrFilter] = useState("");
 
@@ -147,11 +148,15 @@ export function Navbar() {
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[#2b3139] bg-[#181a20]">
-      <div className="mx-auto flex h-14 max-w-[1600px] items-center justify-between gap-3 px-3 sm:px-5">
-        {/* Left: Brand + Nav */}
-        <div className="flex items-center gap-6">
-          <Link href="/" className="flex items-center gap-2 select-none">
+    <header className="sticky top-0 z-40 w-full border-b border-[#2b3139] bg-[#181a20]">
+      <div className="mx-auto flex h-14 max-w-[1600px] items-center justify-between gap-2 px-3 sm:px-5">
+        {/* Left: Brand + Desktop Nav */}
+        <div className="flex min-w-0 items-center gap-3 lg:gap-6">
+          <Link
+            href="/"
+            onClick={() => setMobileMenuOpen(false)}
+            className="flex shrink-0 items-center gap-2 select-none"
+          >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/bitrate-logo.png"
@@ -163,20 +168,20 @@ export function Navbar() {
             </span>
           </Link>
 
-          <nav className="hidden items-center gap-1 md:flex">
+          <nav className="hidden shrink-0 items-center gap-0.5 md:flex lg:gap-1">
             {navLinks.map((link) => {
               const active = pathname?.startsWith(link.href);
               return (
                 <Link
                   key={link.href}
                   href={link.href}
-                  className={`relative px-3 py-4 text-sm font-medium transition ${
+                  className={`relative whitespace-nowrap px-2 py-4 text-sm font-medium transition lg:px-3 ${
                     active ? "text-[#f0b90b]" : "text-[#eaecef] hover:text-[#f0b90b]"
                   }`}
                 >
                   {link.label}
                   {active && (
-                    <span className="absolute bottom-0 left-3 right-3 h-0.5 bg-[#f0b90b]" />
+                    <span className="absolute bottom-0 left-2 right-2 h-0.5 bg-[#f0b90b] lg:left-3 lg:right-3" />
                   )}
                 </Link>
               );
@@ -184,9 +189,9 @@ export function Navbar() {
           </nav>
         </div>
 
-        {/* Right: Search + Mode + Chain + Account + Language/Currency + Theme */}
-        <div className="flex items-center gap-2">
-          <div className="relative hidden lg:block">
+        {/* Right: Desktop Search + Auth + Locale + Theme + Mobile Hamburger */}
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="relative hidden md:block">
             <form onSubmit={handleQuickSubmit}>
               <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#848e9c]" />
               <input
@@ -196,7 +201,7 @@ export function Navbar() {
                 onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
                 onChange={(e) => setQuickQuery(e.target.value)}
                 placeholder="Search coin or paste 0x / Solana address"
-                className="w-60 rounded border border-[#2b3139] bg-[#0b0e11] py-1.5 pl-8 pr-2.5 text-xs text-[#eaecef] placeholder-[#848e9c] focus:border-[#f0b90b] focus:outline-none"
+                className="w-40 rounded border border-[#2b3139] bg-[#0b0e11] py-1.5 pl-8 pr-2.5 text-xs text-[#eaecef] placeholder-[#848e9c] focus:border-[#f0b90b] focus:outline-none lg:w-60"
               />
             </form>
 
@@ -244,19 +249,22 @@ export function Navbar() {
             <div className="flex items-center gap-1.5">
               <button
                 onClick={openWalletModal}
-                className="rounded bg-[#f0b90b] px-3 py-1.5 text-xs font-semibold text-[#0b0e11] hover:bg-[#fcd535]"
+                className="whitespace-nowrap rounded bg-[#f0b90b] px-2.5 py-1.5 text-xs font-semibold text-[#0b0e11] hover:bg-[#fcd535] sm:px-3"
               >
                 {t("deposit")}
               </button>
               <Link
                 href="/wallet"
-                className="flex items-center gap-1.5 rounded border border-[#2b3139] bg-[#0b0e11] px-2.5 py-1.5 text-xs text-[#eaecef] hover:border-[#474d57]"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-1.5 rounded border border-[#2b3139] bg-[#0b0e11] px-2 py-1.5 text-xs text-[#eaecef] hover:border-[#474d57] sm:px-2.5"
                 title="Account Dashboard & Assets"
               >
                 <User className="h-3.5 w-3.5 text-[#f0b90b]" />
-                <span className="hidden md:inline">{account?.name?.split(" ")[0] || "Dashboard"}</span>
-                <span className="font-mono text-[#848e9c]">{shortenAddress(address, 3)}</span>
-                <span className="hidden rounded bg-[#1e2329] px-1.5 py-0.5 font-mono text-[10px] text-[#0ecb81] lg:inline">
+                <span className="hidden lg:inline">{account?.name?.split(" ")[0] || "Dashboard"}</span>
+                <span className="hidden font-mono text-[#848e9c] sm:inline">
+                  {shortenAddress(address, 3)}
+                </span>
+                <span className="hidden rounded bg-[#1e2329] px-1.5 py-0.5 font-mono text-[10px] text-[#0ecb81] xl:inline">
                   {formatMoney(sandboxBalances.USDT ?? 0)}
                 </span>
               </Link>
@@ -264,15 +272,16 @@ export function Navbar() {
           ) : (
             <button
               onClick={openWalletModal}
-              className="flex items-center gap-1.5 rounded bg-[#f0b90b] px-3.5 py-1.5 text-xs font-semibold text-[#0b0e11] hover:bg-[#fcd535]"
+              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-[#f0b90b] px-3 py-1.5 text-xs font-bold text-[#0b0e11] hover:bg-[#fcd535] sm:px-3.5"
             >
-              <Wallet className="h-3.5 w-3.5" />
-              {t("signIn")}
+              <Wallet className="hidden h-3.5 w-3.5 sm:inline" />
+              <span className="sm:hidden">Sign In</span>
+              <span className="hidden sm:inline">{t("signIn")}</span>
             </button>
           )}
 
-          {/* Language & Currency Globe Picker (Matches Binance Screenshot) */}
-          <div className="relative">
+          {/* Desktop Language & Currency Globe Picker */}
+          <div className="relative hidden md:block">
             <button
               type="button"
               onClick={() => setLocaleOpen((o) => !o)}
@@ -349,34 +358,141 @@ export function Navbar() {
             )}
           </div>
 
-          {/* Light / Dark Theme Toggle (Matches Binance Sun/Moon Icon) */}
+          {/* Desktop Theme Toggle */}
           <button
             type="button"
             onClick={toggleTheme}
-            className="rounded p-1.5 text-[#eaecef] hover:bg-[#1e2329] hover:text-[#f0b90b]"
+            className="hidden rounded p-1.5 text-[#eaecef] hover:bg-[#1e2329] hover:text-[#f0b90b] md:inline-flex"
             title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
             aria-label="Toggle light or dark theme"
           >
             {theme === "dark" ? <Sun className="h-4 w-4 text-[#f0b90b]" /> : <Moon className="h-4 w-4" />}
           </button>
+
+          {/* Mobile Binance-style Hamburger Menu Button */}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((o) => !o)}
+            className="inline-flex items-center justify-center rounded p-1.5 text-[#eaecef] hover:bg-[#1e2329] hover:text-[#f0b90b] md:hidden"
+            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+          >
+            {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
         </div>
       </div>
 
-      {/* Mobile Nav */}
-      <div className="flex items-center justify-around border-t border-[#2b3139] py-1.5 text-xs md:hidden">
-        {navLinks.map((link) => {
-          const active = pathname?.startsWith(link.href);
-          return (
-            <Link
-              key={link.href}
-              href={link.href}
-              className={`px-2 py-1 font-medium ${active ? "text-[#f0b90b]" : "text-[#848e9c]"}`}
+      {/* Binance-Style Mobile Drawer */}
+      {mobileMenuOpen && (
+        <div className="border-t border-[#2b3139] bg-[#181a20] px-4 py-4 md:hidden">
+          <form
+            onSubmit={(e) => {
+              handleQuickSubmit(e);
+              setMobileMenuOpen(false);
+            }}
+            className="relative mb-3"
+          >
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#848e9c]" />
+            <input
+              type="text"
+              value={quickQuery}
+              onChange={(e) => setQuickQuery(e.target.value)}
+              placeholder="Search coin or paste 0x / Solana address"
+              className="w-full rounded-lg border border-[#2b3139] bg-[#0b0e11] py-2 pl-9 pr-3 text-xs text-[#eaecef] placeholder-[#848e9c] focus:border-[#f0b90b] focus:outline-none"
+            />
+          </form>
+
+          {quickQuery.trim().length > 0 && searchResults.length > 0 && (
+            <div className="mb-3 max-h-56 overflow-y-auto rounded-lg border border-[#2b3139] bg-[#0b0e11] p-1">
+              {searchResults.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    navigateToCoin(c);
+                    setMobileMenuOpen(false);
+                  }}
+                  className="flex w-full items-center justify-between rounded px-2.5 py-2 text-xs hover:bg-[#1e2329]"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <CoinIcon src={c.image} symbol={c.symbol} size={18} />
+                    <span className="font-bold uppercase text-[#eaecef]">{c.symbol}/USDT</span>
+                    <span className="truncate text-[#848e9c]">{c.name}</span>
+                  </div>
+                  <span className="shrink-0 font-mono text-[#eaecef]">
+                    {formatMoney(c.current_price)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <nav className="space-y-1">
+            {navLinks.map((link) => {
+              const active = pathname?.startsWith(link.href);
+              return (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-semibold transition ${
+                    active
+                      ? "bg-[#f0b90b]/10 text-[#f0b90b]"
+                      : "text-[#eaecef] hover:bg-[#1e2329]"
+                  }`}
+                >
+                  <span>{link.label}</span>
+                  {active && <span className="h-1.5 w-1.5 rounded-full bg-[#f0b90b]" />}
+                </Link>
+              );
+            })}
+          </nav>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#2b3139] pt-3 text-xs">
+            <div className="flex items-center gap-2">
+              <select
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+                aria-label="Select language"
+                className="rounded border border-[#2b3139] bg-[#0b0e11] px-2 py-1.5 text-xs text-[#eaecef] focus:border-[#f0b90b] focus:outline-none"
+              >
+                {LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.nativeName}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={currency.code}
+                onChange={(e) => setCurrencyCode(e.target.value)}
+                aria-label="Select currency"
+                className="rounded border border-[#2b3139] bg-[#0b0e11] px-2 py-1.5 text-xs text-[#eaecef] focus:border-[#f0b90b] focus:outline-none"
+              >
+                {CURRENCIES.map((cur) => (
+                  <option key={cur.code} value={cur.code}>
+                    {cur.code}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="inline-flex items-center gap-1.5 rounded border border-[#2b3139] bg-[#0b0e11] px-3 py-1.5 text-xs font-semibold text-[#eaecef]"
             >
-              {link.label}
-            </Link>
-          );
-        })}
-      </div>
+              {theme === "dark" ? (
+                <>
+                  <Sun className="h-3.5 w-3.5 text-[#f0b90b]" /> Light Mode
+                </>
+              ) : (
+                <>
+                  <Moon className="h-3.5 w-3.5" /> Dark Mode
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

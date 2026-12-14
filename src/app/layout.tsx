@@ -20,7 +20,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <PreferencesProvider>
           <WalletProvider>
             <Navbar />
-            <main className="mx-auto max-w-[1600px] px-3 py-3 sm:px-4 sm:py-3.5">{children}</main>
+            <main className="mx-auto w-full min-w-0 max-w-[1600px] overflow-x-clip px-3 py-3 sm:px-4 sm:py-3.5">{children}</main>
             <SiteFooter />
             <LiveFooterTicker />
             <WalletModal />

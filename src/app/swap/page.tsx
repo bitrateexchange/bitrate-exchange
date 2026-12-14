@@ -197,26 +197,26 @@ export default function SwapPage() {
       : 0;
 
   return (
-    <div className="mx-auto max-w-[1100px] space-y-8 py-4 sm:py-8">
-      <div className="grid items-start gap-8 lg:grid-cols-12">
+    <div className="mx-auto w-full max-w-[1100px] space-y-6 py-3 sm:space-y-8 sm:py-8">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-8">
         {/* Left: Instant Token Swap Card */}
-        <div className="lg:col-span-7">
-          <div className="rounded-2xl border border-[#2b3139] bg-[#181a20] p-5 sm:p-6">
-            <div className="mb-5 flex items-center justify-between">
-              <div>
-                <h1 className="text-xl font-bold text-[#eaecef]">Bitrate Swap</h1>
-                <p className="mt-0.5 text-sm text-[#848e9c]">
+        <div className="min-w-0 lg:col-span-7">
+          <div className="rounded-2xl border border-[#2b3139] bg-[#181a20] p-4 sm:p-6">
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-2 sm:mb-5">
+              <div className="min-w-0">
+                <h1 className="text-lg font-bold text-[#eaecef] sm:text-xl">Bitrate Swap</h1>
+                <p className="mt-0.5 text-xs text-[#848e9c] sm:text-sm">
                   Zero-gas instant token conversion at live market rates
                 </p>
               </div>
-              <span className="rounded-md bg-[#f0b90b]/15 px-2.5 py-1 text-xs font-semibold text-[#f0b90b]">
+              <span className="shrink-0 rounded-md bg-[#f0b90b]/15 px-2.5 py-1 text-xs font-semibold text-[#f0b90b]">
                 0.01% Fee
               </span>
             </div>
 
             {status && (
               <div
-                className={`mb-4 flex items-center gap-2 rounded-lg border px-3.5 py-2.5 text-sm ${
+                className={`mb-4 flex items-center gap-2 rounded-lg border px-3.5 py-2.5 text-xs sm:text-sm ${
                   status.type === "ok"
                     ? "border-[#0ecb81]/40 bg-[#0ecb81]/10 text-[#0ecb81]"
                     : "border-amber-500/40 bg-amber-500/10 text-amber-200"
@@ -232,8 +232,8 @@ export default function SwapPage() {
             )}
 
             {/* FROM BOX */}
-            <div className="rounded-xl border border-[#2b3139] bg-[#0b0e11] p-4">
-              <div className="mb-2 flex items-center justify-between text-xs text-[#848e9c]">
+            <div className="rounded-xl border border-[#2b3139] bg-[#0b0e11] p-3.5 sm:p-4">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 text-xs text-[#848e9c]">
                 <span>From</span>
                 <div className="flex items-center gap-2">
                   <span>
@@ -254,7 +254,7 @@ export default function SwapPage() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center justify-between gap-2 sm:gap-3">
                 <input
                   type="number"
                   min="0"
@@ -262,26 +262,26 @@ export default function SwapPage() {
                   value={fromAmount}
                   onChange={(e) => setFromAmount(e.target.value)}
                   placeholder="0.00"
-                  className="min-w-0 flex-1 bg-transparent font-mono text-2xl font-bold text-[#eaecef] placeholder-[#474d57] focus:outline-none"
+                  className="w-0 min-w-0 flex-1 bg-transparent font-mono text-xl font-bold text-[#eaecef] placeholder-[#474d57] focus:outline-none sm:text-2xl"
                 />
                 <button
                   type="button"
                   onClick={() => setPickerSide("from")}
-                  className="flex shrink-0 items-center gap-2 rounded-lg border border-[#2b3139] bg-[#181a20] px-3 py-2 text-sm font-bold text-[#eaecef] transition hover:border-[#f0b90b]"
+                  className="flex shrink-0 items-center gap-1.5 rounded-lg border border-[#2b3139] bg-[#181a20] px-2.5 py-1.5 text-xs font-bold text-[#eaecef] transition hover:border-[#f0b90b] sm:gap-2 sm:px-3 sm:py-2 sm:text-sm"
                 >
-                  {fromCoin && <CoinIcon src={fromCoin.image} symbol={fromSym} size={22} />}
+                  {fromCoin && <CoinIcon src={fromCoin.image} symbol={fromSym} size={20} />}
                   <span>{fromSym}</span>
-                  <ChevronDown className="h-4 w-4 text-[#848e9c]" />
+                  <ChevronDown className="h-3.5 w-3.5 text-[#848e9c] sm:h-4 sm:w-4" />
                 </button>
               </div>
 
-              <div className="mt-2 flex items-center justify-between text-xs text-[#848e9c]">
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#848e9c]">
                 <span>
                   {fromCoin && Number(fromAmount) > 0
                     ? `≈ ${formatMoney(Number(fromAmount) * fromCoin.current_price)}`
                     : "≈ $0.00"}
                 </span>
-                <div className="flex gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   {[0.25, 0.5, 0.75, 1].map((pct) => (
                     <button
                       key={pct}
@@ -309,8 +309,8 @@ export default function SwapPage() {
             </div>
 
             {/* TO BOX */}
-            <div className="rounded-xl border border-[#2b3139] bg-[#0b0e11] p-4">
-              <div className="mb-2 flex items-center justify-between text-xs text-[#848e9c]">
+            <div className="rounded-xl border border-[#2b3139] bg-[#0b0e11] p-3.5 sm:p-4">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 text-xs text-[#848e9c]">
                 <span>To (Estimated)</span>
                 <span>
                   Balance:{" "}
@@ -320,18 +320,18 @@ export default function SwapPage() {
                 </span>
               </div>
 
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0 flex-1 truncate font-mono text-2xl font-bold text-[#eaecef]">
+              <div className="flex items-center justify-between gap-2 sm:gap-3">
+                <div className="w-0 min-w-0 flex-1 truncate font-mono text-xl font-bold text-[#eaecef] sm:text-2xl">
                   {quote ? quote.buyAmount : "0.00"}
                 </div>
                 <button
                   type="button"
                   onClick={() => setPickerSide("to")}
-                  className="flex shrink-0 items-center gap-2 rounded-lg border border-[#2b3139] bg-[#181a20] px-3 py-2 text-sm font-bold text-[#eaecef] transition hover:border-[#f0b90b]"
+                  className="flex shrink-0 items-center gap-1.5 rounded-lg border border-[#2b3139] bg-[#181a20] px-2.5 py-1.5 text-xs font-bold text-[#eaecef] transition hover:border-[#f0b90b] sm:gap-2 sm:px-3 sm:py-2 sm:text-sm"
                 >
-                  {toCoin && <CoinIcon src={toCoin.image} symbol={toSym} size={22} />}
+                  {toCoin && <CoinIcon src={toCoin.image} symbol={toSym} size={20} />}
                   <span>{toSym}</span>
-                  <ChevronDown className="h-4 w-4 text-[#848e9c]" />
+                  <ChevronDown className="h-3.5 w-3.5 text-[#848e9c] sm:h-4 sm:w-4" />
                 </button>
               </div>
 
@@ -343,20 +343,20 @@ export default function SwapPage() {
             </div>
 
             {/* LIVE RATE & FEE SUMMARY */}
-            <div className="mt-4 space-y-2 rounded-xl border border-[#2b3139] bg-[#0b0e11] p-3.5 text-sm">
-              <div className="flex justify-between">
+            <div className="mt-4 space-y-2 rounded-xl border border-[#2b3139] bg-[#0b0e11] p-3.5 text-xs sm:text-sm">
+              <div className="flex flex-wrap justify-between gap-2">
                 <span className="text-[#848e9c]">Rate</span>
                 <span className="font-mono text-[#eaecef]">
                   1 {fromSym} = {unitRate > 0 ? formatPricePlain(unitRate) : "—"} {toSym}
                 </span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex flex-wrap justify-between gap-2">
                 <span className="text-[#848e9c]">Swap Fee</span>
                 <span className="font-mono text-[#0ecb81]">
                   0.01% ({quote ? formatMoney(quote.platformFeeUsd) : "$0.00"}) • Zero Gas
                 </span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex flex-wrap justify-between gap-2">
                 <span className="text-[#848e9c]">Settlement</span>
                 <span className="text-[#eaecef]">Instant Spot Wallet Fill</span>
               </div>
@@ -365,7 +365,7 @@ export default function SwapPage() {
             <button
               type="button"
               onClick={handleSwap}
-              className="mt-5 w-full rounded-xl bg-[#f0b90b] py-3.5 text-sm font-bold text-[#0b0e11] transition hover:bg-[#fcd535]"
+              className="mt-5 w-full rounded-xl bg-[#f0b90b] py-3 text-sm font-bold text-[#0b0e11] transition hover:bg-[#fcd535] sm:py-3.5"
             >
               {!address ? "Sign In with Google to Swap" : `Swap ${fromSym} → ${toSym}`}
             </button>
@@ -373,7 +373,7 @@ export default function SwapPage() {
         </div>
 
         {/* Right: Features + Recent Swaps */}
-        <div className="space-y-5 lg:col-span-5">
+        <div className="min-w-0 space-y-5 lg:col-span-5">
           <div className="rounded-2xl border border-[#2b3139] bg-[#181a20] p-5 space-y-4">
             <h2 className="text-base font-bold text-[#eaecef]">Why Swap on Bitrate</h2>
             <div className="space-y-3 text-sm">

@@ -201,99 +201,50 @@ export function MarketsDashboard() {
 
   return (
     <div className="space-y-4">
-      {/* Global Market Overview Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#2b3139] bg-[#181a20] px-4 py-2.5 text-xs">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
-          <h1 className="text-sm font-bold text-[#eaecef]">{t("overview")}</h1>
-          <div>
-            <span className="text-[#848e9c]">Market Cap: </span>
-            <span className="font-semibold text-[#eaecef] tabular-nums">
-              {globalStats ? formatCompactMoney(globalStats.totalMarketCapUsd) : "—"}
+      {/* Top Row: Markets Title + Search Bar (Matches Binance Markets Top Row) */}
+      <div className="flex flex-col gap-2.5 rounded-md border border-[#2b3139] bg-[#181a20] p-3 sm:flex-row sm:items-center sm:justify-between sm:px-4 sm:py-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="text-sm font-bold text-[#eaecef] sm:text-base">{t("overview")}</h1>
+          <div className="flex items-center gap-2 sm:hidden">
+            <span className="text-[11px] text-[#848e9c] tabular-nums">
+              {liveCoins.length} pairs
             </span>
-            {globalStats && (
-              <span
-                className={`ml-1 font-medium ${
-                  globalStats.marketCapChange24h >= 0 ? "text-[#0ecb81]" : "text-[#f6465d]"
-                }`}
-              >
-                {formatPercent(globalStats.marketCapChange24h)}
-              </span>
-            )}
-          </div>
-          <div>
-            <span className="text-[#848e9c]">24h Vol: </span>
-            <span className="font-semibold text-[#eaecef] tabular-nums">
-              {globalStats ? formatCompactMoney(globalStats.totalVolume24hUsd) : "—"}
-            </span>
-          </div>
-          <div>
-            <span className="text-[#848e9c]">BTC Dom: </span>
-            <span className="font-semibold text-[#eaecef] tabular-nums">
-              {globalStats ? `${globalStats.btcDominance.toFixed(1)}%` : "—"}
-            </span>
-          </div>
-          <div>
-            <span className="text-[#848e9c]">Listed Pairs: </span>
-            <span className="font-semibold text-[#eaecef] tabular-nums">{liveCoins.length}</span>
+            <button
+              onClick={() => void loadData()}
+              className="rounded border border-[#2b3139] bg-[#0b0e11] p-1 text-[#848e9c] hover:text-[#eaecef]"
+              title="Refresh market list"
+              aria-label="Refresh market list"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            </button>
           </div>
         </div>
 
-        <button
-          onClick={() => void loadData()}
-          className="rounded border border-[#2b3139] bg-[#0b0e11] p-1 text-[#848e9c] hover:text-[#eaecef]"
-          title="Refresh market list"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-        </button>
-      </div>
-
-      {/* Binance-Style 3-Panel Highlight Strip */}
-      <div className="grid gap-3 md:grid-cols-3">
-        {[
-          { title: "Hot Coins", rows: hotCoins },
-          { title: "Top Gainer", rows: topGainers },
-          { title: "Top Volume", rows: topVolume },
-        ].map((box) => (
-          <div key={box.title} className="rounded-md border border-[#2b3139] bg-[#181a20] p-3.5">
-            <div className="mb-2.5 flex items-center justify-between text-xs font-semibold text-[#848e9c]">
-              <span>{box.title}</span>
-              <Link href="/trade" className="text-[11px] text-[#f0b90b] hover:underline">
-                Spot →
-              </Link>
-            </div>
-            <div className="space-y-1.5">
-              {box.rows.map((c) => (
-                <Link
-                  key={c.id}
-                  href={`/coin/${encodeURIComponent(c.id)}`}
-                  className="flex items-center justify-between rounded px-1.5 py-1 text-xs hover:bg-[#1e2329]"
-                >
-                  <div className="flex items-center gap-2">
-                    <CoinIcon src={c.image} symbol={c.symbol} size={18} />
-                    <span className="font-semibold uppercase text-[#eaecef]">{c.symbol}</span>
-                  </div>
-                  <div className="flex items-center gap-3 font-mono tabular-nums">
-                    <span className="text-[#eaecef]">{formatMoney(c.current_price)}</span>
-                    <span
-                      className={`w-16 text-right ${
-                        (c.price_change_percentage_24h ?? 0) >= 0
-                          ? "text-[#0ecb81]"
-                          : "text-[#f6465d]"
-                      }`}
-                    >
-                      {formatPercent(c.price_change_percentage_24h)}
-                    </span>
-                  </div>
-                </Link>
-              ))}
-            </div>
+        <div className="flex flex-1 items-center justify-end gap-2">
+          <div className="relative w-full sm:max-w-sm">
+            <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#848e9c]" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search coin, ticker, or paste 0x / Solana address"
+              className="w-full rounded border border-[#2b3139] bg-[#0b0e11] py-1.5 pl-8 pr-3 text-xs text-[#eaecef] placeholder-[#848e9c] focus:border-[#f0b90b] focus:outline-none sm:text-sm"
+            />
           </div>
-        ))}
+          <button
+            onClick={() => void loadData()}
+            className="hidden shrink-0 rounded border border-[#2b3139] bg-[#0b0e11] p-1.5 text-[#848e9c] hover:text-[#eaecef] sm:inline-flex"
+            title="Refresh market list"
+            aria-label="Refresh market list"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+          </button>
+        </div>
       </div>
 
-      {/* Category Tabs & Search (supports pasting token contract addresses) */}
-      <div className="flex flex-col justify-between gap-3 rounded-t-md border border-b-0 border-[#2b3139] bg-[#181a20] px-4 pt-3 sm:flex-row sm:items-center">
-        <div className="flex flex-wrap items-center gap-5 text-sm font-semibold">
+      {/* Category Tabs (Single-Line Binance Scrollable Strip) */}
+      <div className="rounded-t-md border border-b-0 border-[#2b3139] bg-[#181a20] px-3 pt-2.5 sm:px-4">
+        <div className="no-scrollbar flex flex-nowrap items-center gap-5 overflow-x-auto whitespace-nowrap text-xs font-semibold sm:text-sm">
           {(
             [
               ["favorites", `★ Favorites (${favorites.length})`],
@@ -308,7 +259,7 @@ export function MarketsDashboard() {
             <button
               key={key}
               onClick={() => setTab(key)}
-              className={`border-b-2 pb-2.5 transition ${
+              className={`shrink-0 border-b-2 pb-2.5 transition ${
                 tab === key
                   ? "border-[#f0b90b] text-[#f0b90b]"
                   : "border-transparent text-[#848e9c] hover:text-[#eaecef]"
@@ -317,17 +268,6 @@ export function MarketsDashboard() {
               {label}
             </button>
           ))}
-        </div>
-
-        <div className="relative mb-2 w-full sm:w-80">
-          <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#848e9c]" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search coin, ticker, or paste 0x / Solana address"
-            className="w-full rounded border border-[#2b3139] bg-[#0b0e11] py-1.5 pl-8 pr-3 text-xs text-[#eaecef] placeholder-[#848e9c] focus:border-[#f0b90b] focus:outline-none"
-          />
         </div>
       </div>
 
@@ -508,6 +448,86 @@ export function MarketsDashboard() {
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* Global Market Summary & 3-Panel Highlight Strip (below Search & Coins Table so Search is instant) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#2b3139] bg-[#181a20] px-4 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+          <div>
+            <span className="text-[#848e9c]">Market Cap: </span>
+            <span className="font-semibold text-[#eaecef] tabular-nums">
+              {globalStats ? formatCompactMoney(globalStats.totalMarketCapUsd) : "—"}
+            </span>
+            {globalStats && (
+              <span
+                className={`ml-1 font-medium ${
+                  globalStats.marketCapChange24h >= 0 ? "text-[#0ecb81]" : "text-[#f6465d]"
+                }`}
+              >
+                {formatPercent(globalStats.marketCapChange24h)}
+              </span>
+            )}
+          </div>
+          <div>
+            <span className="text-[#848e9c]">24h Vol: </span>
+            <span className="font-semibold text-[#eaecef] tabular-nums">
+              {globalStats ? formatCompactMoney(globalStats.totalVolume24hUsd) : "—"}
+            </span>
+          </div>
+          <div>
+            <span className="text-[#848e9c]">BTC Dom: </span>
+            <span className="font-semibold text-[#eaecef] tabular-nums">
+              {globalStats ? `${globalStats.btcDominance.toFixed(1)}%` : "—"}
+            </span>
+          </div>
+          <div>
+            <span className="text-[#848e9c]">Listed Pairs: </span>
+            <span className="font-semibold text-[#eaecef] tabular-nums">{liveCoins.length}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-3">
+        {[
+          { title: "Hot Coins", rows: hotCoins },
+          { title: "Top Gainer", rows: topGainers },
+          { title: "Top Volume", rows: topVolume },
+        ].map((box) => (
+          <div key={box.title} className="rounded-md border border-[#2b3139] bg-[#181a20] p-3.5">
+            <div className="mb-2.5 flex items-center justify-between text-xs font-semibold text-[#848e9c]">
+              <span>{box.title}</span>
+              <Link href="/trade" className="text-[11px] text-[#f0b90b] hover:underline">
+                Spot →
+              </Link>
+            </div>
+            <div className="space-y-1.5">
+              {box.rows.map((c) => (
+                <Link
+                  key={c.id}
+                  href={`/coin/${encodeURIComponent(c.id)}`}
+                  className="flex items-center justify-between rounded px-1.5 py-1 text-xs hover:bg-[#1e2329]"
+                >
+                  <div className="flex items-center gap-2">
+                    <CoinIcon src={c.image} symbol={c.symbol} size={18} />
+                    <span className="font-semibold uppercase text-[#eaecef]">{c.symbol}</span>
+                  </div>
+                  <div className="flex items-center gap-3 font-mono tabular-nums">
+                    <span className="text-[#eaecef]">{formatMoney(c.current_price)}</span>
+                    <span
+                      className={`w-16 text-right ${
+                        (c.price_change_percentage_24h ?? 0) >= 0
+                          ? "text-[#0ecb81]"
+                          : "text-[#f6465d]"
+                      }`}
+                    >
+                      {formatPercent(c.price_change_percentage_24h)}
+                    </span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );

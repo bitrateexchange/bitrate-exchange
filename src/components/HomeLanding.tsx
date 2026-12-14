@@ -106,9 +106,9 @@ export function HomeLanding() {
   return (
     <div className="mx-auto max-w-[1200px] space-y-12 py-4 sm:py-8">
       {/* HERO SECTION (Matches Binance.com Home Layout) */}
-      <section className="grid items-center gap-10 lg:grid-cols-12">
+      <section className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
         {/* Left Hero Column */}
-        <div className="space-y-6 lg:col-span-6">
+        <div className="min-w-0 space-y-6 lg:col-span-6">
           <div className="space-y-2">
             <div className="text-4xl font-extrabold tracking-tight text-[#f0b90b] sm:text-5xl tabular-nums">
               {liveCoins.length > 0 ? `${liveCoins.length}+ PAIRS` : "600+ PAIRS"}
