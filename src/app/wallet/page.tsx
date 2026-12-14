@@ -288,12 +288,12 @@ export default function WalletPage() {
   );
 
   const renderMyAssetsCard = () => (
-    <div className="rounded-xl border border-[#2b3139] bg-[#181a20] p-6">
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-xl font-bold text-[#eaecef]">My Assets</h2>
+    <div className="rounded-xl border border-[#2b3139] bg-[#181a20] p-4 sm:p-6">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-bold text-[#eaecef] sm:text-xl">My Assets</h2>
         <Link
           href="/markets"
-          className="inline-flex items-center gap-0.5 text-sm font-medium text-[#eaecef] hover:text-[#f0b90b]"
+          className="inline-flex items-center gap-0.5 text-xs font-medium text-[#eaecef] hover:text-[#f0b90b] sm:text-sm"
         >
           View All {coins.length > 0 ? `${coins.length}+` : ""} Coins <ChevronRight className="h-4 w-4 text-[#848e9c]" />
         </Link>
@@ -372,13 +372,13 @@ export default function WalletPage() {
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="w-full text-left text-xs sm:text-sm">
             <thead className="text-xs text-[#848e9c]">
               <tr>
-                <th className="pb-3 font-medium">Asset</th>
-                <th className="pb-3 text-right font-medium">Amount</th>
-                <th className="pb-3 text-right font-medium">Asset Price</th>
-                <th className="pb-3 text-right font-medium">Action</th>
+                <th className="pb-3 pr-2 font-medium">Asset</th>
+                <th className="pb-3 px-2 text-right font-medium">Amount</th>
+                <th className="hidden pb-3 px-2 text-right font-medium sm:table-cell">Asset Price</th>
+                <th className="pb-3 pl-2 text-right font-medium">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#2b3139]/50">
@@ -391,17 +391,20 @@ export default function WalletPage() {
               ) : (
                 filteredAssetRows.map((row) => (
                   <tr key={row.symbol} className="transition hover:bg-[#1e2329]">
-                    <td className="py-3.5">
-                      <div className="flex items-center gap-3">
-                        <CoinIcon src={row.image} symbol={row.symbol} size={28} />
-                        <div>
-                          <div className="text-sm font-bold text-[#eaecef]">{row.symbol}</div>
-                          <div className="text-xs text-[#848e9c]">{row.name}</div>
+                    <td className="py-3 pr-2 sm:py-3.5">
+                      <div className="flex items-center gap-2.5 sm:gap-3">
+                        <CoinIcon src={row.image} symbol={row.symbol} size={26} />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#eaecef] sm:text-sm">{row.symbol}</div>
+                          <div className="hidden text-xs text-[#848e9c] sm:block">{row.name}</div>
+                          <div className="font-mono text-[11px] text-[#848e9c] tabular-nums sm:hidden">
+                            {formatMoney(row.price)}
+                          </div>
                         </div>
                       </div>
                     </td>
-                    <td className="py-3.5 text-right font-mono tabular-nums">
-                      <div className="text-sm font-semibold text-[#eaecef]">
+                    <td className="py-3 px-2 text-right font-mono tabular-nums sm:py-3.5">
+                      <div className="text-xs font-semibold text-[#eaecef] sm:text-sm">
                         {hideBalances
                           ? "****"
                           : row.amount === 0
@@ -410,15 +413,15 @@ export default function WalletPage() {
                               ? row.amount.toFixed(6)
                               : row.amount.toFixed(2)}
                       </div>
-                      <div className="text-xs text-[#848e9c]">
+                      <div className="text-[11px] text-[#848e9c] sm:text-xs">
                         {hideBalances ? "****" : formatMoney(row.valueUsd)}
                       </div>
                     </td>
-                    <td className="py-3.5 text-right font-mono text-sm text-[#eaecef] tabular-nums">
+                    <td className="hidden py-3.5 px-2 text-right font-mono text-sm text-[#eaecef] tabular-nums sm:table-cell">
                       {formatMoney(row.price)}
                     </td>
-                    <td className="py-3.5 text-right">
-                      <div className="inline-flex items-center gap-3.5 text-sm">
+                    <td className="py-3 pl-2 text-right sm:py-3.5">
+                      <div className="inline-flex items-center gap-2.5 whitespace-nowrap text-xs sm:gap-3.5 sm:text-sm">
                         <button
                           type="button"
                           onClick={openWalletModal}
@@ -875,7 +878,7 @@ export default function WalletPage() {
             </div>
 
             {account?.depositAddresses ? (
-              <div className="grid gap-3 text-xs sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
                 {[
                   { label: "EVM (ETH / BSC / Base / Arbitrum / POL)", val: account.depositAddresses.evm },
                   { label: "Bitcoin (BTC SegWit)", val: account.depositAddresses.btc },
@@ -888,11 +891,13 @@ export default function WalletPage() {
                 ].map((item) => (
                   <div
                     key={item.label}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-[#2b3139] bg-[#0b0e11] px-3.5 py-2.5"
+                    className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-[#2b3139] bg-[#0b0e11] px-3 py-2.5 sm:px-3.5"
                   >
-                    <div className="min-w-0">
-                      <div className="text-[11px] text-[#848e9c]">{item.label}</div>
-                      <div className="truncate font-mono text-xs text-[#eaecef]">{item.val}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[11px] text-[#848e9c]">{item.label}</div>
+                      <div className="break-all font-mono text-[11px] text-[#eaecef] sm:truncate sm:text-xs">
+                        {item.val}
+                      </div>
                     </div>
                     <button
                       type="button"
