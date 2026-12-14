@@ -12,7 +12,7 @@ export async function fetchServerLivePrices(
   if (uniqueSymbols.length === 0) return prices;
 
   try {
-    const res = await fetch("https://api.binance.com/api/v3/ticker/price", {
+    const res = await fetch("https://data-api.binance.vision/api/v3/ticker/price", {
       cache: "no-store",
       signal: AbortSignal.timeout(5000),
     });

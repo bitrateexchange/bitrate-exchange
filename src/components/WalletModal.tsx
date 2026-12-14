@@ -47,10 +47,18 @@ export function WalletModal() {
     isWalletModalOpen,
     closeWalletModal,
     signInWithGoogle,
+    signInWithExistingGoogleCredential,
     signOut,
     refreshAccountSnapshot,
     requestCryptoWithdraw,
   } = useWallet();
+
+  const handleExistingCheckRef = useRef(signInWithExistingGoogleCredential);
+  handleExistingCheckRef.current = signInWithExistingGoogleCredential;
+  const closeModalRef = useRef(closeWalletModal);
+  closeModalRef.current = closeWalletModal;
+  const routerRef = useRef(router);
+  routerRef.current = router;
 
   const [tab, setTab] = useState<ModalTab>("deposit");
   const [googleProfile, setGoogleProfile] = useState<{
@@ -214,7 +222,9 @@ export function WalletModal() {
             id: {
               initialize: (cfg: {
                 client_id: string;
+                use_fedcm_for_button?: boolean;
                 callback: (res: GoogleCredentialResponse) => void;
+                error_callback?: (err: { type?: string; message?: string }) => void;
               }) => void;
               renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
             };
@@ -225,18 +235,43 @@ export function WalletModal() {
       if (g && googleBtnRef.current) {
         g.accounts.id.initialize({
           client_id: googleClientId,
-          callback: (res: GoogleCredentialResponse) => {
-            const payload = decodeJwtPayload(res.credential);
-            if (payload.email) {
-              const gName = payload.name || payload.email.split("@")[0];
-              setGoogleProfile({
-                credential: res.credential,
-                email: payload.email,
-                name: gName,
-                picture: payload.picture,
-              });
-              setProfileName(gName);
+          use_fedcm_for_button: true,
+          callback: async (res: GoogleCredentialResponse) => {
+            setError(null);
+            setBusy(true);
+            try {
+              const check = await handleExistingCheckRef.current(res.credential);
+              if (check.signedIn) {
+                setGoogleProfile(null);
+                setTab("deposit");
+                closeModalRef.current();
+                routerRef.current.push("/wallet");
+                return;
+              }
+              const payload = decodeJwtPayload(res.credential);
+              const gEmail = check.email || payload.email;
+              if (gEmail) {
+                const gName = check.name || payload.name || gEmail.split("@")[0];
+                setGoogleProfile({
+                  credential: res.credential,
+                  email: gEmail,
+                  name: gName,
+                  picture: check.picture || payload.picture,
+                });
+                setProfileName(gName);
+              }
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "Google Sign-In failed.");
+            } finally {
+              setBusy(false);
             }
+          },
+          error_callback: (err: { type?: string; message?: string }) => {
+            setError(
+              err?.type === "popup_failed_to_open"
+                ? "Browser blocked the Google pop-up window. Allow pop-ups/third-party sign-in or try another Chrome profile."
+                : err?.message || "Google Sign-In window failed to open. Please refresh and retry."
+            );
           },
         });
         googleBtnRef.current.innerHTML = "";

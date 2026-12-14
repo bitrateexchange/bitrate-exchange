@@ -35,7 +35,7 @@ export function DepthChart({
     let cancelled = false;
     const loadDepth = async () => {
       try {
-        const res = await fetch(`https://api.binance.com/api/v3/depth?symbol=${clean}USDT&limit=100`);
+        const res = await fetch(`https://data-api.binance.vision/api/v3/depth?symbol=${clean}USDT&limit=100`);
         if (res.ok && !cancelled) {
           const d = (await res.json()) as {
             bids?: Array<[string, string]>;

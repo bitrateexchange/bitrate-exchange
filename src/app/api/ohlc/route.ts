@@ -78,7 +78,7 @@ export async function GET(req: NextRequest) {
   const rawEndTime = Number(searchParams.get("endTime") || 0);
   const endTimeSec = Number.isFinite(rawEndTime) && rawEndTime > 0 ? Math.floor(rawEndTime) : 0;
 
-  const cacheKey = `ohlc:v5:${symbol}:${coinId}:${dexChain}:${pairAddress}:${tf}:${endTimeSec || "latest"}`;
+  const cacheKey = `ohlc:v6:${symbol}:${coinId}:${dexChain}:${pairAddress}:${tf}:${endTimeSec || "latest"}`;
   const staleKey = `${cacheKey}:stale`;
   const cached = await getCached<{ candles: CandlePoint[]; source: string }>(cacheKey);
   if (cached) {
@@ -141,7 +141,7 @@ export async function GET(req: NextRequest) {
       const binanceSymbol = `${symbol}USDT`;
       const endParam = endTimeSec > 0 ? `&endTime=${endTimeSec * 1000}` : "";
       const res = await fetch(
-        `https://api.binance.com/api/v3/klines?symbol=${binanceSymbol}&interval=${cfg.binance}&limit=${cfg.limit}${endParam}`,
+        `https://data-api.binance.vision/api/v3/klines?symbol=${binanceSymbol}&interval=${cfg.binance}&limit=${cfg.limit}${endParam}`,
         { cache: "no-store" }
       );
       if (res.ok) {

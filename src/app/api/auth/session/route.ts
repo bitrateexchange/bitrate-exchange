@@ -8,7 +8,11 @@ import {
   verifyGoogleCredential,
 } from "@/lib/server/auth";
 import { isDatabaseConfigured } from "@/lib/server/db";
-import { getUserSnapshotByUid, upsertExchangeUser } from "@/lib/server/ledger";
+import {
+  findExistingExchangeUserUid,
+  getUserSnapshotByUid,
+  upsertExchangeUser,
+} from "@/lib/server/ledger";
 import type { ExperienceLevel } from "@/lib/types";
 
 export async function GET() {
@@ -49,6 +53,7 @@ export async function POST(req: NextRequest) {
       age?: number;
       experienceLevel?: ExperienceLevel;
       picture?: string;
+      ifExistsOnly?: boolean;
     };
 
     const googleClientConfigured = Boolean(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim());
@@ -80,6 +85,34 @@ export async function POST(req: NextRequest) {
     }
 
     if (isDatabaseConfigured()) {
+      if (body.ifExistsOnly) {
+        const existingUid = await findExistingExchangeUserUid(email);
+        if (!existingUid) {
+          return NextResponse.json({
+            authenticated: false,
+            isNewUser: true,
+            email,
+            name: name || email.split("@")[0],
+            picture,
+          });
+        }
+        const snapshot = await getUserSnapshotByUid(existingUid);
+        if (snapshot.user) {
+          const token = signSessionToken({ uid: snapshot.user.uid, email: snapshot.user.email });
+          const res = NextResponse.json({
+            authenticated: true,
+            isExistingUser: true,
+            persistence: "neon-postgres",
+            user: snapshot.user,
+            balances: snapshot.balances,
+            trades: snapshot.trades,
+            limitOrders: snapshot.limitOrders,
+          });
+          res.cookies.set(buildSessionCookieHeader(token));
+          return res;
+        }
+      }
+
       const user = await upsertExchangeUser({
         email,
         name,

@@ -53,6 +53,12 @@ interface WalletContextValue {
     experienceLevel?: ExperienceLevel;
     picture?: string;
   }) => Promise<void>;
+  signInWithExistingGoogleCredential: (credential: string) => Promise<{
+    signedIn: boolean;
+    email?: string;
+    name?: string;
+    picture?: string;
+  }>;
   signOut: () => Promise<void>;
   refreshAccountSnapshot: () => Promise<void>;
   refreshOnChainBalances: () => Promise<void>;
@@ -307,6 +313,48 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     },
     []
   );
+
+  const signInWithExistingGoogleCredential = useCallback(async (credential: string) => {
+    const res = await fetch("/api/auth/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ credential, ifExistsOnly: true }),
+    });
+    const data = (await res.json()) as {
+      error?: string;
+      authenticated?: boolean;
+      persistence?: "neon-postgres" | "local-fallback";
+      email?: string;
+      name?: string;
+      picture?: string;
+      user?: CexAccount;
+      balances?: Record<string, number>;
+      trades?: TradeRecord[];
+      limitOrders?: LimitOrder[];
+    };
+    if (!res.ok) {
+      throw new Error(data.error || "Google authentication failed.");
+    }
+    if (data.authenticated && data.user) {
+      if (data.persistence === "neon-postgres") {
+        setPersistenceMode("neon-postgres");
+        setAccount(data.user);
+        setSandboxBalances(data.balances ?? {});
+        setTrades(data.trades ?? []);
+        setLimitOrders(data.limitOrders ?? []);
+      } else {
+        setPersistenceMode("local-fallback");
+        persist<CexAccount | null>(ACCOUNT_STORAGE_KEY, setAccount, data.user);
+      }
+      return { signedIn: true };
+    }
+    return {
+      signedIn: false,
+      email: data.email,
+      name: data.name,
+      picture: data.picture,
+    };
+  }, []);
 
   const signOut = useCallback(async () => {
     try {
@@ -714,6 +762,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     closeWalletModal: () => setIsWalletModalOpen(false),
     setSelectedChainId,
     signInWithGoogle,
+    signInWithExistingGoogleCredential,
     signOut,
     refreshAccountSnapshot,
     refreshOnChainBalances,

@@ -235,12 +235,12 @@ export async function GET(req: NextRequest) {
     const pair = `${symbol === "USDT" || symbol === "USDC" ? "BTC" : symbol}USDT`;
     const klineInterval = ["15m", "1h", "4h", "1d"].includes(tf) ? tf : "15m";
     const [tradesRes, tfKlinesRes, hourlyKlinesRes, dailyKlinesRes, depthRes, tickerRes] = await Promise.all([
-      fetch(`https://api.binance.com/api/v3/aggTrades?symbol=${pair}&limit=1000`, { cache: "no-store" }),
-      fetch(`https://api.binance.com/api/v3/klines?symbol=${pair}&interval=${klineInterval}&limit=4`, { cache: "no-store" }),
-      fetch(`https://api.binance.com/api/v3/klines?symbol=${pair}&interval=1h&limit=24`, { cache: "no-store" }),
-      fetch(`https://api.binance.com/api/v3/klines?symbol=${pair}&interval=1d&limit=5`, { cache: "no-store" }),
-      fetch(`https://api.binance.com/api/v3/depth?symbol=${pair}&limit=20`, { cache: "no-store" }),
-      fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${pair}`, { cache: "no-store" }),
+      fetch(`https://data-api.binance.vision/api/v3/aggTrades?symbol=${pair}&limit=1000`, { cache: "no-store" }),
+      fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${pair}&interval=${klineInterval}&limit=4`, { cache: "no-store" }),
+      fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${pair}&interval=1h&limit=24`, { cache: "no-store" }),
+      fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${pair}&interval=1d&limit=5`, { cache: "no-store" }),
+      fetch(`https://data-api.binance.vision/api/v3/depth?symbol=${pair}&limit=20`, { cache: "no-store" }),
+      fetch(`https://data-api.binance.vision/api/v3/ticker/24hr?symbol=${pair}`, { cache: "no-store" }),
     ]);
 
     let largeBuy = 0, medBuy = 0, smallBuy = 0;

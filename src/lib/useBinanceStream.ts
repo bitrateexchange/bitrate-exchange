@@ -52,7 +52,7 @@ export function useBinanceStream(symbol: string | undefined): LiveStreamState {
 
     const upperPair = `${clean}USDT`;
     const pair = upperPair.toLowerCase();
-    const wsUrl = `wss://stream.binance.com:9443/stream?streams=${pair}@trade/${pair}@depth10@100ms`;
+    const wsUrl = `wss://data-stream.binance.vision:9443/stream?streams=${pair}@trade/${pair}@depth10@100ms`;
     let ws: WebSocket | null = null;
     let closed = false;
 
@@ -70,8 +70,8 @@ export function useBinanceStream(symbol: string | undefined): LiveStreamState {
     const loadSnapshot = async () => {
       try {
         const [tradesRes, depthRes] = await Promise.all([
-          fetch(`https://api.binance.com/api/v3/trades?symbol=${upperPair}&limit=24`),
-          fetch(`https://api.binance.com/api/v3/depth?symbol=${upperPair}&limit=10`),
+          fetch(`https://data-api.binance.vision/api/v3/trades?symbol=${upperPair}&limit=24`),
+          fetch(`https://data-api.binance.vision/api/v3/depth?symbol=${upperPair}&limit=10`),
         ]);
         if (closed) return;
 

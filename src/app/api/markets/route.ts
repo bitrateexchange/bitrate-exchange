@@ -49,7 +49,7 @@ async function fetchCoinGeckoMetadata(): Promise<MarketCoin[] | null> {
 
 async function fetchBinanceUsdtList(): Promise<BinanceTicker24h[]> {
   try {
-    const res = await fetch("https://api.binance.com/api/v3/ticker/24hr", {
+    const res = await fetch("https://data-api.binance.vision/api/v3/ticker/24hr", {
       cache: "no-store",
     });
     if (!res.ok) return [];

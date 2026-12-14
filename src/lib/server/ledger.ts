@@ -86,6 +86,18 @@ async function applyBalanceDelta(
   return safeNext;
 }
 
+export async function findExistingExchangeUserUid(email: string): Promise<string | null> {
+  await ensureSchema();
+  const pool = getPool();
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail) return null;
+  const res = await pool.query<{ uid: string }>(
+    `SELECT uid FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1`,
+    [cleanEmail]
+  );
+  return res.rows[0]?.uid ?? null;
+}
+
 export async function upsertExchangeUser(params: {
   email: string;
   name?: string;

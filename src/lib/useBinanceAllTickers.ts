@@ -39,7 +39,7 @@ export function useBinanceAllTickers(): Record<string, LiveTickerEntry> {
     }, 800);
 
     try {
-      ws = new WebSocket("wss://stream.binance.com:9443/ws/!miniTicker@arr");
+      ws = new WebSocket("wss://data-stream.binance.vision:9443/ws/!miniTicker@arr");
       ws.onmessage = (ev) => {
         if (closed) return;
         try {
