@@ -73,7 +73,7 @@ export default function AboutPage() {
           </p>
           <p className="text-sm leading-relaxed text-[#848e9c]">
             Internal Spot orders, Limit orders, and Swaps settle instantaneously with zero blockchain
-            gas overhead and a transparent flat <strong className="text-[#eaecef]">0.01%</strong> fee.
+            gas overhead and a transparent <strong className="text-[#eaecef]">0.08%</strong> instant swap / <strong className="text-[#eaecef]">0.05%</strong> limit maker fee.
           </p>
         </div>
       </section>

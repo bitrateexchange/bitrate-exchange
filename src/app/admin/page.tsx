@@ -19,6 +19,37 @@ interface TreasurySummary {
   coldSafeTarget: string | null;
   ownerProfitWallet: string | null;
   hotOnChainBalances?: Record<string, number>;
+  exposures?: Array<{
+    symbol: string;
+    userOwed: number;
+    hotHeld: number;
+    coldHeld: number;
+    totalCustody: number;
+    unhedgedDelta: number;
+    unhedgedDeltaUsd: number;
+    priceUsd: number;
+  }>;
+  watermarks?: {
+    lowUsd: number;
+    targetUsd: number;
+    highUsd: number;
+    directColdUsd: number;
+    autoWithdrawMaxUsd: number;
+  };
+  recentHedgeExecutions?: Array<{
+    id: string;
+    assetSymbol: string;
+    networkId: string;
+    direction: string;
+    notionalUsd: number;
+    soldSymbol: string;
+    soldAmount: number;
+    boughtSymbol: string;
+    boughtAmount: number;
+    txHash: string | null;
+    gasPaidUsd: number;
+    createdAt: number;
+  }>;
   custodyStatus: {
     chainMode: "mainnet" | "testnet";
     turnkeyConfigured: boolean;
@@ -293,7 +324,7 @@ export default function AdminTreasuryPage() {
             </span>
           </div>
           <p className="mt-1 text-xs text-[#848e9c]">
-            Proof-of-Reserve Monitor, 0.01% Spot Fee Revenue, Limit Order Matcher &amp; Sweep Queue
+            Proof-of-Reserve Monitor, 0.08% Spot Fee Revenue, Delta-Neutral Hedger &amp; Cross-Chain Rebalancer
           </p>
         </div>
 
@@ -304,7 +335,7 @@ export default function AdminTreasuryPage() {
             onClick={() => void runAction({ action: "match_all_orders" }, "Matcher finished.")}
             className="flex items-center gap-1.5 rounded-lg bg-[#f0b90b] px-3.5 py-2 text-xs font-bold text-[#0b0e11] transition hover:bg-[#fcd535] disabled:opacity-50"
           >
-            <Zap className="h-3.5 w-3.5" /> Run Global Limit Matcher ({summary.metrics.openLimitOrders})
+            <Zap className="h-3.5 w-3.5" /> Match Limits ({summary.metrics.openLimitOrders})
           </button>
           <button
             type="button"
@@ -312,9 +343,39 @@ export default function AdminTreasuryPage() {
             onClick={() =>
               void runAction({ action: "auto_sweep_deposits" }, "Auto-sweep complete.")
             }
-            className="flex items-center gap-1.5 rounded-lg border border-[#f0b90b]/40 bg-[#f0b90b]/10 px-3.5 py-2 text-xs font-bold text-[#f0b90b] transition hover:bg-[#f0b90b]/20 disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-lg border border-[#f0b90b]/40 bg-[#f0b90b]/10 px-3 py-2 text-xs font-bold text-[#f0b90b] transition hover:bg-[#f0b90b]/20 disabled:opacity-50"
           >
-            Run Turnkey Auto-Sweep ({summary.metrics.pendingDepositsSweepCount})
+            Auto-Sweep ({summary.metrics.pendingDepositsSweepCount})
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void runAction({ action: "run_auto_hedger" }, "Delta-neutral auto-hedger finished.")
+            }
+            className="flex items-center gap-1.5 rounded-lg border border-[#0ecb81]/40 bg-[#0ecb81]/10 px-3 py-2 text-xs font-bold text-[#0ecb81] transition hover:bg-[#0ecb81]/20 disabled:opacity-50"
+          >
+            Run Auto-Hedger
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void runAction({ action: "rebalance_hot_chains" }, "Cross-chain L2 rebalance complete.")
+            }
+            className="flex items-center gap-1.5 rounded-lg border border-[#2b3139] bg-[#1e2329] px-3 py-2 text-xs font-semibold text-[#eaecef] hover:border-[#f0b90b] disabled:opacity-50"
+          >
+            Bridge L2s
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void runAction({ action: "rebalance_hot_to_cold" }, "Overflow rebalance check complete.")
+            }
+            className="flex items-center gap-1.5 rounded-lg border border-[#2b3139] bg-[#1e2329] px-3 py-2 text-xs font-semibold text-[#eaecef] hover:border-[#f0b90b] disabled:opacity-50"
+          >
+            Overflow → Cold
           </button>
           <button
             type="button"
@@ -372,7 +433,7 @@ export default function AdminTreasuryPage() {
 
         <div className="rounded-xl border border-[#2b3139] bg-[#181a20] p-4">
           <div className="flex items-center justify-between text-xs text-[#848e9c]">
-            <span>Cumulative 0.01% Spot Fees</span>
+            <span>Cumulative 0.08% Spot Fees</span>
             <ArrowUpRight className="h-4 w-4 text-[#0ecb81]" />
           </div>
           <div className="mt-2 text-2xl font-bold text-[#0ecb81] tabular-nums">
@@ -421,7 +482,7 @@ export default function AdminTreasuryPage() {
             val: summary.custodyStatus.chainMode === "mainnet" ? "MAINNET LIVE" : "TESTNET MODE",
           },
           {
-            label: "Cold Safe Reserve ($500+)",
+            label: `Cold Safe ($${(summary.watermarks?.directColdUsd ?? 25000).toLocaleString()}+ / Overflow)`,
             ok: safeConfigured,
             val: safeConfigured ? shortenAddress(summary.coldSafeTarget!, 5) : "Missing Safe",
           },
@@ -574,6 +635,93 @@ export default function AdminTreasuryPage() {
           </table>
         </div>
       </div>
+
+      {/* Delta-Neutral Exposure & Auto-Hedger */}
+      {(summary.exposures?.length || summary.recentHedgeExecutions?.length) ? (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <div className="rounded-xl border border-[#2b3139] bg-[#181a20] p-5">
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-[#eaecef]">
+                  Delta-Neutral Exposure (Assets vs. Liabilities)
+                </h2>
+                <p className="text-[11px] text-[#848e9c]">
+                  Auto-hedger fires when net unhedged exposure hits $100+
+                </p>
+              </div>
+              <span className="rounded border border-[#2b3139] bg-[#0b0e11] px-2 py-0.5 text-[10px] font-semibold text-[#f0b90b]">
+                Float Target ${summary.watermarks?.targetUsd?.toLocaleString() ?? "2,000"}
+              </span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[#2b3139] text-[#848e9c]">
+                  <tr>
+                    <th className="pb-2">Asset</th>
+                    <th className="pb-2 text-right">User Owed</th>
+                    <th className="pb-2 text-right">Hot + Cold</th>
+                    <th className="pb-2 text-right">Unhedged Delta</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#2b3139]/60 font-mono">
+                  {(summary.exposures ?? []).map((ex) => (
+                    <tr key={ex.symbol}>
+                      <td className="py-2 font-sans font-bold text-[#eaecef]">{ex.symbol}</td>
+                      <td className="py-2 text-right text-[#eaecef]">{ex.userOwed.toFixed(4)}</td>
+                      <td className="py-2 text-right text-[#0ecb81]">
+                        {ex.totalCustody.toFixed(4)}
+                      </td>
+                      <td
+                        className={`py-2 text-right font-semibold ${
+                          Math.abs(ex.unhedgedDeltaUsd) >= 100
+                            ? "text-[#f0b90b]"
+                            : "text-[#848e9c]"
+                        }`}
+                      >
+                        {ex.unhedgedDelta >= 0 ? "+" : ""}
+                        {ex.unhedgedDelta.toFixed(4)} ({formatUsd(ex.unhedgedDeltaUsd)})
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#2b3139] bg-[#181a20] p-5">
+            <h2 className="text-sm font-bold text-[#eaecef]">Recent Auto-Hedge Swaps (0x L2)</h2>
+            <div className="mt-3 space-y-2">
+              {!summary.recentHedgeExecutions || summary.recentHedgeExecutions.length === 0 ? (
+                <div className="py-6 text-center text-xs text-[#848e9c]">
+                  No on-chain delta hedges executed yet (fires when exposure &ge; $100).
+                </div>
+              ) : (
+                summary.recentHedgeExecutions.map((h) => (
+                  <div
+                    key={h.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#2b3139] bg-[#0b0e11] p-3 text-xs"
+                  >
+                    <div>
+                      <div className="font-semibold text-[#eaecef]">
+                        {h.direction === "BUY_HEDGE" ? "Buy Hedge" : "Unwind Hedge"}:{" "}
+                        {h.soldAmount.toFixed(4)} {h.soldSymbol} &rarr; {h.boughtAmount.toFixed(4)}{" "}
+                        {h.boughtSymbol}
+                      </div>
+                      <div className="font-mono text-[11px] text-[#848e9c]">
+                        {h.networkId.toUpperCase()} • ${h.notionalUsd.toFixed(2)} • Gas $
+                        {h.gasPaidUsd.toFixed(4)}
+                      </div>
+                    </div>
+                    <span className="rounded bg-[#0ecb81]/15 px-2 py-0.5 text-[11px] font-semibold text-[#0ecb81]">
+                      Confirmed
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* Withdrawals & Deposit Sweeps */}
       <div className="grid gap-5 lg:grid-cols-2">

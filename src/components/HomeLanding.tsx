@@ -140,7 +140,7 @@ export function HomeLanding() {
                 <Zap className="h-5 w-5" />
               </div>
               <div>
-                <div className="text-sm font-bold text-[#eaecef]">0.01% Spot Fee</div>
+                <div className="text-sm font-bold text-[#eaecef]">0.08% Spot Fee</div>
                 <div className="text-xs text-[#848e9c]">Instant Zero-Gas Fill</div>
               </div>
             </div>

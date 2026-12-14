@@ -38,7 +38,7 @@ export function CoinInfoPanel({ coin }: { coin: MarketCoin }) {
     let cancelled = false;
     setInfo(null);
     const loadInfo = async () => {
-      const q = new URLSearchParams({ id: coin.id });
+      const q = new URLSearchParams({ id: coin.id, symbol: coin.symbol });
       if (coin.contractAddress) q.set("address", coin.contractAddress);
       if (coin.dexChainId) q.set("chain", coin.dexChainId);
       if (globalMcap > 0) q.set("globalMcap", String(globalMcap));
@@ -51,7 +51,7 @@ export function CoinInfoPanel({ coin }: { coin: MarketCoin }) {
     return () => {
       cancelled = true;
     };
-  }, [coin.contractAddress, coin.dexChainId, coin.id, globalMcap]);
+  }, [coin.contractAddress, coin.dexChainId, coin.id, coin.symbol, globalMcap]);
 
   const sym = coin.symbol.toUpperCase();
   const mcap = info?.marketCapUsd || coin.market_cap;
@@ -164,6 +164,13 @@ export function CoinInfoPanel({ coin }: { coin: MarketCoin }) {
                 <span className="font-mono font-semibold text-[#eaecef]">
                   {info?.athUsd || coin.ath ? formatMoney(info?.athUsd || coin.ath) : "—"}
                   {info?.athDate ? ` (${info.athDate})` : ""}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#848e9c]">All-Time Low</span>
+                <span className="font-mono font-semibold text-[#eaecef]">
+                  {info?.atlUsd ? formatMoney(info.atlUsd) : "—"}
+                  {info?.atlDate ? ` (${info.atlDate})` : ""}
                 </span>
               </div>
               {info?.genesisDate && (

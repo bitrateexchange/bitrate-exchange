@@ -79,6 +79,7 @@ interface WalletContextValue {
     buyAmount: number;
     priceUsd: number;
     feeUsd: number;
+    quoteToken?: string;
   }) => Promise<TradeRecord>;
   placeLimitOrder: (params: {
     coinId: string;
@@ -483,6 +484,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       buyAmount: number;
       priceUsd: number;
       feeUsd: number;
+      quoteToken?: string;
     }): Promise<TradeRecord> => {
       const chainCfg = getChainById(selectedChainId);
 

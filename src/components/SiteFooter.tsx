@@ -18,7 +18,7 @@ export function SiteFooter() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/bitrate-logo.png" alt="Bitrate" className="h-4 w-4 object-contain" />
           <span className="font-semibold text-[#eaecef]">Bitrate</span>
-          <span>• Crypto-Only Spot Exchange • 0.01% Spot Fee • Zero KYC</span>
+          <span>• Crypto-Only Spot Exchange • 0.08% Spot Fee • Zero KYC</span>
         </div>
 
         <nav className="flex flex-wrap items-center gap-5">

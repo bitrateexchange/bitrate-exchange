@@ -15,6 +15,7 @@ import { CoinIcon } from "./CoinIcon";
 import { CoinInfoPanel } from "./CoinInfoPanel";
 import { DepthChart } from "./DepthChart";
 import { usePreferences } from "./PreferencesContext";
+import { BITDECK_SPOT_FEE_BPS, BITDECK_SPOT_FEE_RATE } from "@/lib/fees";
 import { SpotDataPanel } from "./SpotDataPanel";
 import { TradingViewChart } from "./TradingViewChart";
 import { useWallet } from "./WalletContext";
@@ -483,7 +484,7 @@ export function TradeTerminal() {
     }
 
     try {
-      const fee = usdt * 0.0001;
+      const fee = usdt * BITDECK_SPOT_FEE_RATE;
       const bought = (usdt - fee) / livePrice;
       const tr = await executeSpotTrade({
         side: "BUY",
@@ -522,6 +523,7 @@ export function TradeTerminal() {
           buyAmount: Number(swapQuote.buyAmount),
           priceUsd: livePrice,
           feeUsd: swapQuote.platformFeeUsd,
+          quoteToken: swapQuote.quoteToken,
         });
         setStatusMsg({
           type: "ok",
@@ -559,7 +561,7 @@ export function TradeTerminal() {
 
     try {
       const gross = qty * livePrice;
-      const fee = gross * 0.0001;
+      const fee = gross * BITDECK_SPOT_FEE_RATE;
       const tr = await executeSpotTrade({
         side: "SELL",
         sellSymbol: activeSym,
@@ -1067,7 +1069,7 @@ export function TradeTerminal() {
                 ))}
               </div>
               <div className="text-[11px] text-[#848e9c]">
-                Spot Fee: <strong className="text-[#eaecef]">0.01%</strong> • Instant Settlement
+                Spot Fee: <strong className="text-[#eaecef]">{(BITDECK_SPOT_FEE_BPS / 100).toFixed(2)}%</strong> • Instant Settlement
               </div>
             </div>
 

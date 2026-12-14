@@ -1,10 +1,21 @@
-export const BITDECK_SPOT_FEE_BPS = Number(process.env.NEXT_PUBLIC_FEE_BPS || "1");
-export const BITDECK_SPOT_FEE_RATE = BITDECK_SPOT_FEE_BPS / 10_000; // 0.0001 = 0.01%
+export const BITDECK_SPOT_FEE_BPS = Number(process.env.NEXT_PUBLIC_FEE_BPS || "8");
+export const BITDECK_SPOT_FEE_RATE = BITDECK_SPOT_FEE_BPS / 10_000; // 0.0008 = 0.08%
+
+export const BITRATE_LIMIT_MAKER_FEE_BPS = Number(process.env.NEXT_PUBLIC_LIMIT_MAKER_FEE_BPS || "5");
+export const BITRATE_LIMIT_MAKER_FEE_RATE = BITRATE_LIMIT_MAKER_FEE_BPS / 10_000; // 0.0005 = 0.05%
 
 export const MIN_DEPOSIT_USD = 5;
 export const MIN_WITHDRAW_USD = 5;
 export const HOT_MPC_AUTO_LIMIT_USD = 10_000;
 export const BRT_SIGNUP_BONUS = 2000;
+
+// Treasury Watermarks & Hedger Thresholds (override via env for larger scale)
+export const HOT_LOW_WATERMARK_USD = Number(process.env.HOT_LOW_WATERMARK_USD || "1000");
+export const HOT_TARGET_FLOAT_USD = Number(process.env.HOT_TARGET_FLOAT_USD || "2000");
+export const HOT_HIGH_WATERMARK_USD = Number(process.env.HOT_HIGH_WATERMARK_USD || "5000");
+export const DIRECT_COLD_SWEEP_THRESHOLD_USD = 25_000;
+export const HEDGE_BATCH_THRESHOLD_USD = 100;
+export const HOT_CHAIN_FLOOR_USD = Number(process.env.HOT_CHAIN_FLOOR_USD || "300");
 
 export interface WithdrawNetworkFeeRule {
   networkId: string;

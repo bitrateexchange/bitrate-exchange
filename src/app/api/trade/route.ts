@@ -26,6 +26,7 @@ export async function POST(req: NextRequest) {
       priceUsd: number;
       feeUsd?: number;
       chainName?: string;
+      quoteToken?: string;
     };
 
     const result = await executeAtomicSpotTrade({
@@ -38,6 +39,7 @@ export async function POST(req: NextRequest) {
       priceUsd: Number(body.priceUsd),
       feeUsd: body.feeUsd !== undefined ? Number(body.feeUsd) : undefined,
       chainName: body.chainName,
+      quoteToken: body.quoteToken,
     });
 
     return NextResponse.json({

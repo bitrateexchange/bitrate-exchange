@@ -2,20 +2,30 @@ import type { PoolClient } from "@neondatabase/serverless";
 import type { DepositAddresses } from "@/lib/deposit-networks";
 import {
   BITDECK_SPOT_FEE_RATE,
+  BITRATE_LIMIT_MAKER_FEE_RATE,
   BRT_SIGNUP_BONUS,
   computeFixedWithdrawFee,
+  DIRECT_COLD_SWEEP_THRESHOLD_USD,
+  HOT_HIGH_WATERMARK_USD,
+  HOT_LOW_WATERMARK_USD,
   HOT_MPC_AUTO_LIMIT_USD,
+  HOT_TARGET_FLOAT_USD,
   MIN_DEPOSIT_USD,
 } from "@/lib/fees";
 import type { ExperienceLevel, LimitOrder, TradeRecord } from "@/lib/types";
 import { deriveDepositIdentity } from "./addresses";
-import { ensureSchema, getPool, withTransaction } from "./db";
 import { isAlchemyAutoWatchConfigured, registerAddressesWithAlchemy } from "./alchemy";
+import { bridgeToChainForWithdrawal } from "./bridge";
+import { ensureSchema, getPool, withTransaction } from "./db";
+import { computeExposureReport } from "./hedger";
 import { fetchServerLivePrices } from "./prices";
+import { verifySignedSwapQuote } from "./quote-signer";
 import {
+  ensureNativeGasForErc20Transfer,
   executeTurnkeyEvmTransfer,
+  getAllActiveEvmSnapshots,
   getChainMode,
-  getEvmHotWalletSnapshot,
+  getColdVaultSafeAddress,
   getEvmHotWalletTokenBalance,
   getEvmRuntimeConfig,
   isTurnkeyConfigured,
@@ -427,6 +437,7 @@ export async function executeAtomicSpotTrade(params: {
   priceUsd: number;
   feeUsd?: number;
   chainName?: string;
+  quoteToken?: string;
 }): Promise<{ record: TradeRecord; balances: Record<string, number> }> {
   const sellKey = params.sellSymbol.toUpperCase();
   const buyKey = params.buySymbol.toUpperCase();
@@ -436,24 +447,74 @@ export async function executeAtomicSpotTrade(params: {
   if (!Number.isFinite(params.sellAmount) || params.sellAmount <= 0) {
     throw new Error("Enter a valid positive amount.");
   }
-  if (!Number.isFinite(params.buyAmount) || params.buyAmount <= 0) {
+
+  let authoritativeBuyAmount = params.buyAmount;
+  let authoritativePriceUsd = params.priceUsd;
+  let authoritativeFeeUsd = 0;
+  let dexCostUsd = 0;
+  let quoteId: string | null = null;
+
+  if (params.quoteToken) {
+    const signed = verifySignedSwapQuote(params.quoteToken);
+    if (!signed) {
+      throw new Error("Signed quote expired or invalid. Refresh quote and try again.");
+    }
+    if (
+      signed.sellSymbol.toUpperCase() !== sellKey ||
+      signed.buySymbol.toUpperCase() !== buyKey ||
+      Math.abs(signed.sellAmount - params.sellAmount) > 1e-6
+    ) {
+      throw new Error("Quote parameters do not match trade order.");
+    }
+    authoritativeBuyAmount = signed.netBuyAmount;
+    authoritativePriceUsd = signed.priceUsd;
+    authoritativeFeeUsd = signed.bitrateFeeUsd;
+    dexCostUsd = signed.dexCostUsd;
+    quoteId = signed.quoteId;
+  } else {
+    // Recompute server-side from authoritative market prices (never trust client feeUsd or inflated buyAmount)
+    const livePrices = await fetchServerLivePrices([{ symbol: sellKey }, { symbol: buyKey }]);
+    const sellPx =
+      livePrices[sellKey] ?? (["USDT", "USDC", "DAI", "FDUSD"].includes(sellKey) ? 1 : params.priceUsd);
+    const buyPx =
+      livePrices[buyKey] ?? (["USDT", "USDC", "DAI", "FDUSD"].includes(buyKey) ? 1 : 0);
+
+    if (sellPx > 0 && buyPx > 0) {
+      const notionalUsd = params.sellAmount * sellPx;
+      authoritativeFeeUsd = Number((notionalUsd * BITDECK_SPOT_FEE_RATE).toFixed(6));
+      const netUsd = Math.max(0, notionalUsd - authoritativeFeeUsd);
+      authoritativeBuyAmount = Number((netUsd / buyPx).toFixed(8));
+      authoritativePriceUsd = sellPx;
+    } else {
+      if (!Number.isFinite(params.buyAmount) || params.buyAmount <= 0) {
+        throw new Error("Invalid output amount.");
+      }
+      authoritativePriceUsd = sellPx > 0 ? sellPx : params.priceUsd;
+      const notionalUsd = params.sellAmount * authoritativePriceUsd;
+      authoritativeFeeUsd = Number((notionalUsd * BITDECK_SPOT_FEE_RATE).toFixed(6));
+      authoritativeBuyAmount = params.buyAmount;
+    }
+  }
+
+  if (!Number.isFinite(authoritativeBuyAmount) || authoritativeBuyAmount <= 0) {
     throw new Error("Invalid output amount.");
   }
 
   const tradeId = `tr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  // Server-enforced 0.01% fee collected into BITDECK_TREASURY
-  const computedFeeUsd =
-    params.feeUsd && params.feeUsd >= 0
-      ? params.feeUsd
-      : Number((params.sellAmount * params.priceUsd * BITDECK_SPOT_FEE_RATE).toFixed(6));
-
   const feeSymbol = sellKey === "USDT" || params.side === "BUY" ? "USDT" : buyKey === "USDT" ? "USDT" : sellKey;
   const feeInFeeSymbol =
     feeSymbol === "USDT"
-      ? computedFeeUsd
+      ? authoritativeFeeUsd
       : Number((params.sellAmount * BITDECK_SPOT_FEE_RATE).toFixed(8));
 
   return withTransaction(async (client) => {
+    if (quoteId) {
+      const dupQ = await client.query(`SELECT 1 FROM trades WHERE quote_id = $1 LIMIT 1`, [quoteId]);
+      if ((dupQ.rowCount ?? 0) > 0) {
+        throw new Error("Signed quote already redeemed. Please fetch a fresh quote.");
+      }
+    }
+
     await applyBalanceDelta(client, {
       uid: params.uid,
       symbol: sellKey,
@@ -465,7 +526,7 @@ export async function executeAtomicSpotTrade(params: {
     await applyBalanceDelta(client, {
       uid: params.uid,
       symbol: buyKey,
-      delta: params.buyAmount,
+      delta: authoritativeBuyAmount,
       entryType: `TRADE_${params.side}_BUY`,
       referenceId: tradeId,
     });
@@ -477,15 +538,15 @@ export async function executeAtomicSpotTrade(params: {
         delta: feeInFeeSymbol,
         entryType: "FEE_TREASURY",
         referenceId: tradeId,
-        note: `0.01% spot fee from uid ${params.uid}`,
+        note: `0.08% spot fee from uid ${params.uid}`,
       });
     }
 
     await client.query(
       `INSERT INTO trades (
          id, uid, side, sell_symbol, sell_amount, buy_symbol, buy_amount,
-         price_usd, fee_usd, fee_symbol, fee_amount, chain_name, status
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'confirmed')`,
+         price_usd, fee_usd, fee_symbol, fee_amount, chain_name, status, dex_cost_usd, quote_id
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'confirmed', $13, $14)`,
       [
         tradeId,
         params.uid,
@@ -493,12 +554,14 @@ export async function executeAtomicSpotTrade(params: {
         sellKey,
         params.sellAmount,
         buyKey,
-        params.buyAmount,
-        params.priceUsd,
-        computedFeeUsd,
+        authoritativeBuyAmount,
+        authoritativePriceUsd,
+        authoritativeFeeUsd,
         feeSymbol,
         feeInFeeSymbol,
         params.chainName || "Bitrate Spot",
+        dexCostUsd,
+        quoteId,
       ]
     );
 
@@ -519,9 +582,9 @@ export async function executeAtomicSpotTrade(params: {
         sellSymbol: sellKey,
         sellAmount: params.sellAmount,
         buySymbol: buyKey,
-        buyAmount: params.buyAmount,
-        priceUsd: params.priceUsd,
-        feeUsd: computedFeeUsd,
+        buyAmount: authoritativeBuyAmount,
+        priceUsd: authoritativePriceUsd,
+        feeUsd: authoritativeFeeUsd,
         mode: "sandbox",
         chainName: params.chainName || "Bitrate Spot",
         status: "confirmed",
@@ -655,7 +718,8 @@ export async function recordVerifiedDeposit(params: {
   xrpTag?: string;
 }): Promise<{ credited: boolean; uid?: string; reason?: string }> {
   const minUsd = getChainMode() === "testnet" ? 0.01 : MIN_DEPOSIT_USD;
-  if (params.usdValue < minUsd) {
+  const effectiveMinUsd = Math.max(0.01, minUsd - 0.05);
+  if (params.usdValue < effectiveMinUsd) {
     return {
       credited: false,
       reason: `Deposit ($${params.usdValue.toFixed(2)}) is below the $${minUsd} anti-dust minimum.`,
@@ -695,7 +759,9 @@ export async function recordVerifiedDeposit(params: {
         addrLower,
         params.fromAddress?.trim() || null,
         params.confirmations,
-        params.usdValue >= 500 ? "pending_cold_safe_sweep" : "pending_hot_mpc_sweep",
+        params.usdValue >= DIRECT_COLD_SWEEP_THRESHOLD_USD
+          ? "pending_cold_safe_sweep"
+          : "pending_hot_mpc_sweep",
       ]
     );
 
@@ -745,10 +811,23 @@ export async function requestAtomicWithdrawal(params: {
     throw new Error("Enter a valid destination blockchain address.");
   }
 
+  const isEvmNet = ["bep20", "erc20", "base", "arbitrum", "polygon"].includes(params.networkId);
+  const runtime = getEvmRuntimeConfig(params.networkId);
+  const prices = await fetchServerLivePrices([
+    { symbol: runtime.nativeSymbol },
+    { symbol: sym },
+    { symbol: "USDT" },
+    { symbol: "USDC" },
+  ]);
+
+  const authoritativePriceUsd =
+    prices[sym] ??
+    (["USDT", "USDC", "DAI", "FDUSD"].includes(sym) ? 1 : params.assetPriceUsd || 0);
+
   const feeInfo = computeFixedWithdrawFee({
     symbol: sym,
     networkId: params.networkId,
-    assetPriceUsd: params.assetPriceUsd,
+    assetPriceUsd: authoritativePriceUsd,
   });
 
   if (params.amount < feeInfo.minWithdrawToken) {
@@ -759,7 +838,7 @@ export async function requestAtomicWithdrawal(params: {
 
   const totalDebit = Number((params.amount + feeInfo.feeToken).toFixed(8));
   const withdrawalId = `wd_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-  const approxUsd = params.assetPriceUsd ? params.amount * params.assetPriceUsd : params.amount;
+  const approxUsd = authoritativePriceUsd > 0 ? params.amount * authoritativePriceUsd : params.amount;
   const custodyTier: "hot_mpc" | "cold_safe_review" =
     approxUsd >= HOT_MPC_AUTO_LIMIT_USD ? "cold_safe_review" : "hot_mpc";
 
@@ -817,7 +896,6 @@ export async function requestAtomicWithdrawal(params: {
     };
   });
 
-  const isEvmNet = ["bep20", "erc20", "base", "arbitrum", "polygon"].includes(params.networkId);
   if (
     custodyTier === "hot_mpc" &&
     isEvmNet &&
@@ -825,13 +903,6 @@ export async function requestAtomicWithdrawal(params: {
     params.toAddress.trim().startsWith("0x")
   ) {
     const hotAddress = process.env.TURNKEY_HOT_WALLET_ADDRESS!.trim() as `0x${string}`;
-    const runtime = getEvmRuntimeConfig(params.networkId);
-    const prices = await fetchServerLivePrices([
-      { symbol: runtime.nativeSymbol },
-      { symbol: sym },
-      { symbol: "USDT" },
-      { symbol: "USDC" },
-    ]);
 
     let balCheck = await getEvmHotWalletTokenBalance({
       networkId: params.networkId,
@@ -846,7 +917,7 @@ export async function requestAtomicWithdrawal(params: {
           networkId: params.networkId,
           targetSymbol: sym,
           neededAmount: params.amount,
-          targetPriceUsd: params.assetPriceUsd || prices[sym] || 0,
+          targetPriceUsd: authoritativePriceUsd,
           pricesBySymbol: prices,
           hotAddress,
         });
@@ -869,7 +940,29 @@ export async function requestAtomicWithdrawal(params: {
           });
         }
       } catch {
-        // Fall through cleanly to pending_mpc queue so user funds are never lost
+        // Fall through cleanly to cross-chain bridge / pending_mpc queue
+      }
+    }
+
+    // Phase 5 on-demand cross-chain bridge refill when same-chain & 0x DEX swap are short
+    if (balCheck.tokenMapped && balCheck.balance < params.amount) {
+      try {
+        const bridged = await bridgeToChainForWithdrawal({
+          targetNetworkId: params.networkId,
+          symbol: sym,
+          neededAmount: params.amount - balCheck.balance,
+          hotAddress,
+          withdrawalId,
+        });
+        if (bridged.ok) {
+          balCheck = await getEvmHotWalletTokenBalance({
+            networkId: params.networkId,
+            symbol: sym,
+            address: hotAddress,
+          });
+        }
+      } catch {
+        // Queue safely if cross-chain route isn't settled yet
       }
     }
 
@@ -1016,7 +1109,7 @@ export async function matchOpenLimitOrders(params: {
       if (ord.side === "BUY") {
         // Locked USDT was already deducted on placeAtomicLimitOrder
         const lockedUsdt = Number(ord.amount_usdt);
-        feeUsd = Number((lockedUsdt * BITDECK_SPOT_FEE_RATE).toFixed(6));
+        feeUsd = Number((lockedUsdt * BITRATE_LIMIT_MAKER_FEE_RATE).toFixed(6));
         const netUsdt = Math.max(0, lockedUsdt - feeUsd);
         buyAmount = Number((netUsdt / execPrice).toFixed(8));
         sellSymbol = "USDT";
@@ -1035,7 +1128,7 @@ export async function matchOpenLimitOrders(params: {
         // Locked tokens were already deducted on placeAtomicLimitOrder
         const lockedToken = Number(ord.token_amount);
         const grossUsdt = lockedToken * execPrice;
-        feeUsd = Number((grossUsdt * BITDECK_SPOT_FEE_RATE).toFixed(6));
+        feeUsd = Number((grossUsdt * BITRATE_LIMIT_MAKER_FEE_RATE).toFixed(6));
         const netUsdt = Number(Math.max(0, grossUsdt - feeUsd).toFixed(8));
         sellSymbol = ord.symbol;
         sellAmount = lockedToken;
@@ -1059,7 +1152,7 @@ export async function matchOpenLimitOrders(params: {
           delta: feeUsd,
           entryType: "FEE_TREASURY",
           referenceId: tradeId,
-          note: `0.01% limit fill fee from uid ${ord.uid}`,
+          note: `0.05% limit maker fee from uid ${ord.uid}`,
         });
       }
 
@@ -1202,30 +1295,49 @@ export async function autoSweepPendingDeposits(): Promise<{
 
   let sweptCount = 0;
   let lastError: string | undefined;
-  const coldSafe = process.env.NEXT_PUBLIC_FEE_RECIPIENT?.trim();
+  const coldSafe = getColdVaultSafeAddress();
   const hotVault = process.env.TURNKEY_HOT_WALLET_ADDRESS!.trim();
 
   for (const dep of pendingRes.rows) {
     const dest =
-      dep.sweep_status === "pending_cold_safe_sweep" &&
-      coldSafe &&
-      coldSafe !== "0x0000000000000000000000000000000000000000"
-        ? (coldSafe as `0x${string}`)
+      dep.sweep_status === "pending_cold_safe_sweep" && coldSafe
+        ? coldSafe
         : (hotVault as `0x${string}`);
     const nextStatus =
-      dest.toLowerCase() === coldSafe?.toLowerCase() ? "swept_to_cold_safe" : "swept_to_hot";
+      coldSafe && dest.toLowerCase() === coldSafe.toLowerCase()
+        ? "swept_to_cold_safe"
+        : "swept_to_hot";
 
     try {
       const runtime = getEvmRuntimeConfig(dep.network_id);
       const nativePrices = await fetchServerLivePrices([{ symbol: runtime.nativeSymbol }]);
+      const nativePriceUsd = nativePrices[runtime.nativeSymbol] ?? 0;
+      const isNative = dep.symbol.toUpperCase() === runtime.nativeSymbol;
+
+      if (!isNative) {
+        const drip = await ensureNativeGasForErc20Transfer({
+          depositAddress: dep.deposit_address as `0x${string}`,
+          networkId: dep.network_id,
+          hotAddress: hotVault as `0x${string}`,
+          nativePriceUsd,
+        });
+        if (drip.dripped && drip.txHash) {
+          await pool.query(
+            `INSERT INTO custody_gas_logs (action_type, network_id, tx_hash, gas_paid_native, gas_paid_usd, reference_id)
+             VALUES ('sweep_gas_drip', $1, $2, $3, $4, $5)`,
+            [dep.network_id, drip.txHash, drip.gasPaidNative, drip.gasPaidUsd, `dep_${dep.id}_gas`]
+          );
+        }
+      }
+
       const txOut = await executeTurnkeyEvmTransfer({
         fromAddress: dep.deposit_address as `0x${string}`,
         toAddress: dest,
         networkId: dep.network_id,
         symbol: dep.symbol,
         amount: Number(dep.amount),
-        nativePriceUsd: nativePrices[runtime.nativeSymbol] ?? 0,
-        sweepMaxNative: dep.symbol.toUpperCase() === runtime.nativeSymbol,
+        nativePriceUsd,
+        sweepMaxNative: isNative,
       });
 
       await pool.query(
@@ -1248,6 +1360,99 @@ export async function autoSweepPendingDeposits(): Promise<{
   return {
     sweptCount,
     skippedReason: sweptCount === 0 && lastError ? lastError : undefined,
+  };
+}
+
+/**
+ * Watermark Overflow Rebalancer: inspects Hot MPC per chain vs live USD prices.
+ * When any chain exceeds HOT_HIGH_WATERMARK_USD, sweeps excess down to HOT_TARGET_FLOAT_USD
+ * into COLD_VAULT_SAFE_ADDRESS (sweeping stablecoins USDT/USDC first, leaving native gas reserve).
+ */
+export async function rebalanceHotToColdSafe(): Promise<{
+  sweptCount: number;
+  totalSweptUsd: number;
+  skippedReason?: string;
+  transfers: Array<{ networkId: string; symbol: string; amount: number; usd: number; txHash: string }>;
+}> {
+  if (!isTurnkeyHotSignerReady()) {
+    return {
+      sweptCount: 0,
+      totalSweptUsd: 0,
+      skippedReason: "Turnkey Hot MPC signer is not configured.",
+      transfers: [],
+    };
+  }
+  const coldSafe = getColdVaultSafeAddress();
+  if (!coldSafe) {
+    return {
+      sweptCount: 0,
+      totalSweptUsd: 0,
+      skippedReason: "COLD_VAULT_SAFE_ADDRESS is not configured.",
+      transfers: [],
+    };
+  }
+
+  await ensureSchema();
+  const pool = getPool();
+  const hotVault = process.env.TURNKEY_HOT_WALLET_ADDRESS!.trim() as `0x${string}`;
+  const snapshots = await getAllActiveEvmSnapshots(hotVault);
+  const syms = new Set<string>(["USDT", "USDC", "ETH", "BNB", "POL"]);
+  for (const snap of Object.values(snapshots)) {
+    for (const s of Object.keys(snap)) syms.add(s);
+  }
+  const prices = await fetchServerLivePrices(Array.from(syms).map((symbol) => ({ symbol })));
+
+  const transfers: Array<{ networkId: string; symbol: string; amount: number; usd: number; txHash: string }> = [];
+
+  for (const [networkId, snap] of Object.entries(snapshots)) {
+    let chainUsd = 0;
+    for (const [sym, bal] of Object.entries(snap)) {
+      const px = prices[sym] ?? (["USDT", "USDC"].includes(sym) ? 1 : 0);
+      chainUsd += bal * px;
+    }
+    if (chainUsd <= HOT_HIGH_WATERMARK_USD) continue;
+
+    let excessUsd = chainUsd - HOT_TARGET_FLOAT_USD;
+    const rt = getEvmRuntimeConfig(networkId);
+    // Sweep stablecoins first; keep native gas reserve untouched
+    for (const stable of ["USDT", "USDC"] as const) {
+      if (excessUsd < 50) break;
+      const avail = snap[stable] ?? 0;
+      if (avail < 50) continue;
+      const sweepAmt = Number(Math.min(avail, excessUsd).toFixed(4));
+      try {
+        const txOut = await executeTurnkeyEvmTransfer({
+          fromAddress: hotVault,
+          toAddress: coldSafe,
+          networkId,
+          symbol: stable,
+          amount: sweepAmt,
+          nativePriceUsd: prices[rt.nativeSymbol] ?? 0,
+        });
+        await pool.query(
+          `INSERT INTO custody_gas_logs (action_type, network_id, tx_hash, gas_paid_native, gas_paid_usd, reference_id)
+           VALUES ('hot_to_cold_rebalance', $1, $2, $3, $4, $5)`,
+          [networkId, txOut.txHash, txOut.gasPaidNative, txOut.gasPaidUsd, `overflow_${stable}`]
+        );
+        transfers.push({
+          networkId,
+          symbol: stable,
+          amount: sweepAmt,
+          usd: sweepAmt,
+          txHash: txOut.txHash,
+        });
+        excessUsd -= sweepAmt;
+      } catch {
+        // Continue cleanly
+      }
+    }
+  }
+
+  const totalSweptUsd = Number(transfers.reduce((a, b) => a + b.usd, 0).toFixed(2));
+  return {
+    sweptCount: transfers.length,
+    totalSweptUsd,
+    transfers,
   };
 }
 
@@ -1385,6 +1590,7 @@ export async function getAdminTreasurySummary() {
     withdrawalsRes,
     tradesRes,
     gasLogsRes,
+    hedgesRes,
   ] = await Promise.all([
     pool.query<{ symbol: string; balance: string }>(
       `SELECT symbol, balance FROM spot_balances WHERE uid = $1`,
@@ -1467,21 +1673,49 @@ export async function getAdminTreasurySummary() {
       reference_id: string;
       created_at: Date;
     }>(`SELECT * FROM custody_gas_logs ORDER BY created_at DESC LIMIT 15`),
+    pool.query<{
+      id: string;
+      asset_symbol: string;
+      network_id: string;
+      direction: string;
+      notional_usd: string;
+      sold_symbol: string;
+      sold_amount: string;
+      bought_symbol: string;
+      bought_amount: string;
+      tx_hash: string | null;
+      gas_paid_usd: string;
+      created_at: Date;
+    }>(`SELECT * FROM hedge_executions ORDER BY created_at DESC LIMIT 15`),
   ]);
 
   const row = statsRes.rows[0];
   const wdFeeUsd = Number(row?.total_wd_fee_usd ?? "0");
   const totalGasUsd = Number(row?.total_gas_paid_usd ?? "0");
-  const coldSafeTarget = process.env.NEXT_PUBLIC_FEE_RECIPIENT || null;
+  const coldSafeTarget = getColdVaultSafeAddress();
   const ownerProfitWallet = getOwnerProfitWallet();
-  const hotOnChainBalances = isTurnkeyHotSignerReady()
-    ? await getEvmHotWalletSnapshot({ networkId: "erc20" }).catch(() => ({}))
-    : {};
+  const exposureReport = await computeExposureReport().catch(() => ({
+    exposures: [] as Awaited<ReturnType<typeof computeExposureReport>>["exposures"],
+    hotByChain: {} as Record<string, Record<string, number>>,
+    coldByChain: {} as Record<string, Record<string, number>>,
+    prices: {} as Record<string, number>,
+  }));
+  const hotOnChainBalances = exposureReport.hotByChain.erc20 ?? {};
 
   return {
     coldSafeTarget,
     ownerProfitWallet,
     hotOnChainBalances,
+    hotByChain: exposureReport.hotByChain,
+    coldByChain: exposureReport.coldByChain,
+    exposures: exposureReport.exposures,
+    watermarks: {
+      lowUsd: HOT_LOW_WATERMARK_USD,
+      targetUsd: HOT_TARGET_FLOAT_USD,
+      highUsd: HOT_HIGH_WATERMARK_USD,
+      directColdUsd: DIRECT_COLD_SWEEP_THRESHOLD_USD,
+      autoWithdrawMaxUsd: HOT_MPC_AUTO_LIMIT_USD,
+    },
     custodyStatus: {
       chainMode: getChainMode(),
       turnkeyConfigured: isTurnkeyConfigured(),
@@ -1489,8 +1723,7 @@ export async function getAdminTreasurySummary() {
       hotWalletAddress: process.env.TURNKEY_HOT_WALLET_ADDRESS?.trim() || null,
       alchemyWebhookConfigured: Boolean(process.env.ALCHEMY_WEBHOOK_SIGNING_KEY?.trim()),
       alchemyAutoWatchConfigured: isAlchemyAutoWatchConfigured(),
-      coldSafeConfigured:
-        Boolean(coldSafeTarget) && coldSafeTarget !== "0x0000000000000000000000000000000000000000",
+      coldSafeConfigured: Boolean(coldSafeTarget),
       ownerProfitConfigured: Boolean(ownerProfitWallet),
       zeroxConfigured: Boolean(process.env.ZEROX_API_KEY?.trim()),
     },
@@ -1560,6 +1793,20 @@ export async function getAdminTreasurySummary() {
       gasPaidUsd: Number(g.gas_paid_usd),
       referenceId: g.reference_id,
       createdAt: new Date(g.created_at).getTime(),
+    })),
+    recentHedgeExecutions: hedgesRes.rows.map((h) => ({
+      id: h.id,
+      assetSymbol: h.asset_symbol,
+      networkId: h.network_id,
+      direction: h.direction,
+      notionalUsd: Number(h.notional_usd),
+      soldSymbol: h.sold_symbol,
+      soldAmount: Number(h.sold_amount),
+      boughtSymbol: h.bought_symbol,
+      boughtAmount: Number(h.bought_amount),
+      txHash: h.tx_hash,
+      gasPaidUsd: Number(h.gas_paid_usd ?? "0"),
+      createdAt: new Date(h.created_at).getTime(),
     })),
   };
 }

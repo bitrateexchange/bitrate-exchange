@@ -134,6 +134,22 @@ const SCHEMA_STATEMENTS = [
     reference_id TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
+  `CREATE TABLE IF NOT EXISTS hedge_executions (
+    id TEXT PRIMARY KEY,
+    asset_symbol VARCHAR(24) NOT NULL,
+    chain_id INTEGER NOT NULL,
+    network_id VARCHAR(24) NOT NULL,
+    direction VARCHAR(16) NOT NULL,
+    notional_usd NUMERIC(28, 10) NOT NULL,
+    sold_symbol VARCHAR(24) NOT NULL,
+    sold_amount NUMERIC(28, 10) NOT NULL,
+    bought_symbol VARCHAR(24) NOT NULL,
+    bought_amount NUMERIC(28, 10) NOT NULL,
+    tx_hash TEXT,
+    gas_paid_usd NUMERIC(28, 10) NOT NULL DEFAULT 0,
+    status VARCHAR(24) NOT NULL DEFAULT 'confirmed',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS custody_source VARCHAR(32) NOT NULL DEFAULT 'hmac-dev'`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS turnkey_wallet_id TEXT`,
   `ALTER TABLE deposits ADD COLUMN IF NOT EXISTS sweep_gas_paid_usd NUMERIC(28, 10) NOT NULL DEFAULT 0`,
@@ -141,6 +157,8 @@ const SCHEMA_STATEMENTS = [
   `ALTER TABLE deposits ADD COLUMN IF NOT EXISTS from_address TEXT`,
   `ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS gas_paid_usd NUMERIC(28, 10) NOT NULL DEFAULT 0`,
   `ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS net_gas_profit_usd NUMERIC(28, 10) NOT NULL DEFAULT 0`,
+  `ALTER TABLE trades ADD COLUMN IF NOT EXISTS dex_cost_usd NUMERIC(28, 10) NOT NULL DEFAULT 0`,
+  `ALTER TABLE trades ADD COLUMN IF NOT EXISTS quote_id TEXT`,
 ];
 
 export async function ensureSchema(): Promise<void> {

@@ -79,7 +79,18 @@ const ERC20_TRANSFER_ABI = [
   },
 ] as const;
 
-const ZEROX_NATIVE_SENTINEL = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
+export const ZEROX_NATIVE_SENTINEL = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
+export const ACTIVE_EVM_NETWORKS = ["base", "arbitrum", "bep20", "polygon", "erc20"] as const;
+
+export function getColdVaultSafeAddress(): `0x${string}` | null {
+  const addr =
+    process.env.COLD_VAULT_SAFE_ADDRESS?.trim() ||
+    process.env.NEXT_PUBLIC_FEE_RECIPIENT?.trim();
+  if (!addr || !addr.startsWith("0x") || addr === "0x0000000000000000000000000000000000000000") {
+    return null;
+  }
+  return addr as `0x${string}`;
+}
 
 export function getChainMode(): "mainnet" | "testnet" {
   return process.env.BITRATE_CHAIN_MODE?.trim().toLowerCase() === "mainnet"
@@ -455,6 +466,144 @@ export async function getEvmHotWalletSnapshot(params: {
   return out;
 }
 
+export async function getAllActiveEvmSnapshots(
+  address?: `0x${string}`
+): Promise<Record<string, Record<string, number>>> {
+  const chains = getChainMode() === "mainnet" ? ACTIVE_EVM_NETWORKS : (["erc20", "base"] as const);
+  const entries = await Promise.all(
+    chains.map(async (networkId) => {
+      const snap = await getEvmHotWalletSnapshot({ networkId, address }).catch(() => ({}));
+      return [networkId, snap] as const;
+    })
+  );
+  return Object.fromEntries(entries);
+}
+
+/**
+ * Checks native gas on a deposit mailbox before an ERC-20 sweep; drips exact
+ * gas × 1.5 from TURNKEY_HOT_WALLET_ADDRESS if short.
+ */
+export async function ensureNativeGasForErc20Transfer(params: {
+  depositAddress: `0x${string}`;
+  networkId: string;
+  hotAddress: `0x${string}`;
+  nativePriceUsd?: number;
+}): Promise<{
+  dripped: boolean;
+  txHash?: string;
+  gasPaidNative: number;
+  gasPaidUsd: number;
+}> {
+  const runtime = getEvmRuntimeConfig(params.networkId);
+  const publicClient = createPublicClient({
+    chain: runtime.chain,
+    transport: http(runtime.rpcUrl),
+  });
+
+  const balanceWei = await publicClient.getBalance({ address: params.depositAddress });
+  const fees = await publicClient.estimateFeesPerGas().catch(async () => ({
+    maxFeePerGas: (await publicClient.getGasPrice()) * 2n,
+  }));
+  const maxFee = fees.maxFeePerGas ?? 2_000_000_000n;
+  // Standard ERC-20 transfer ~65,000 gas; buffer x1.5 = ~97,500 gas worth of native wei
+  const estimatedNeededWei = (65_000n * maxFee * 15n) / 10n;
+
+  if (balanceWei >= estimatedNeededWei) {
+    return { dripped: false, gasPaidNative: 0, gasPaidUsd: 0 };
+  }
+
+  const topUpWei = estimatedNeededWei - balanceWei;
+  const topUpAmount = Number(formatEther(topUpWei));
+  const out = await executeTurnkeyEvmTransfer({
+    fromAddress: params.hotAddress,
+    toAddress: params.depositAddress,
+    networkId: params.networkId,
+    symbol: runtime.nativeSymbol,
+    amount: Math.max(0.000001, topUpAmount),
+    nativePriceUsd: params.nativePriceUsd,
+  });
+
+  return {
+    dripped: true,
+    txHash: out.txHash,
+    gasPaidNative: topUpAmount + out.gasPaidNative,
+    gasPaidUsd: Number(((topUpAmount + out.gasPaidNative) * (params.nativePriceUsd ?? 0)).toFixed(8)),
+  };
+}
+
+/**
+ * Shared Turnkey EVM contract execution helper (ERC-20 allowance approval + signed calldata tx).
+ */
+export async function executeTurnkeyCalldataTx(params: {
+  networkId: string;
+  signerAddress: `0x${string}`;
+  to: `0x${string}`;
+  data: `0x${string}`;
+  value?: string | bigint;
+  approvalTokenAddress?: string;
+  approvalSpender?: `0x${string}`;
+  approvalAmountBase?: string;
+  nativePriceUsd?: number;
+}): Promise<{ txHash: string; gasPaidNative: number; gasPaidUsd: number }> {
+  const runtime = getEvmRuntimeConfig(params.networkId);
+  const { organizationId, client } = getTurnkeySdk();
+  const tkAccount = await createAccount({
+    client,
+    organizationId,
+    signWith: params.signerAddress,
+  });
+  const publicClient = createPublicClient({ chain: runtime.chain, transport: http(runtime.rpcUrl) });
+  const walletClient = createWalletClient({
+    account: tkAccount,
+    chain: runtime.chain,
+    transport: http(runtime.rpcUrl),
+  });
+
+  if (
+    params.approvalTokenAddress &&
+    params.approvalTokenAddress !== ZEROX_NATIVE_SENTINEL &&
+    params.approvalSpender &&
+    params.approvalAmountBase
+  ) {
+    const needed = BigInt(params.approvalAmountBase);
+    const currentAllow = await publicClient.readContract({
+      address: params.approvalTokenAddress as `0x${string}`,
+      abi: ERC20_TRANSFER_ABI,
+      functionName: "allowance",
+      args: [params.signerAddress, params.approvalSpender],
+    });
+    if (currentAllow < needed) {
+      const approveHash = await walletClient.writeContract({
+        address: params.approvalTokenAddress as `0x${string}`,
+        abi: ERC20_TRANSFER_ABI,
+        functionName: "approve",
+        args: [params.approvalSpender, needed],
+      });
+      const approveReceipt = await publicClient.waitForTransactionReceipt({ hash: approveHash });
+      if (approveReceipt.status !== "success") {
+        throw new Error(`ERC-20 approval reverted (hash: ${approveHash}).`);
+      }
+    }
+  }
+
+  const txHash = await walletClient.sendTransaction({
+    to: params.to,
+    data: params.data,
+    value: typeof params.value === "bigint" ? params.value : BigInt(params.value || "0"),
+  });
+  const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
+  if (receipt.status !== "success") {
+    throw new Error(`On-chain transaction reverted (hash: ${txHash}).`);
+  }
+
+  const gasWei = receipt.gasUsed * (receipt.effectiveGasPrice ?? 0n);
+  const gasPaidNative = Number(formatEther(gasWei));
+  const nativeUsd = params.nativePriceUsd && params.nativePriceUsd > 0 ? params.nativePriceUsd : 0;
+  const gasPaidUsd = Number((gasPaidNative * nativeUsd).toFixed(8));
+
+  return { txHash, gasPaidNative, gasPaidUsd };
+}
+
 /**
  * Automated DEX liquidity rebalancer (Mainnet + ZEROX_API_KEY):
  * When Hot MPC doesn't yet hold enough of `targetSymbol` to fulfill an EVM payout,
@@ -473,6 +622,7 @@ export async function rebalanceHotWalletWithZeroX(params: {
   txHash?: string;
   soldSymbol?: string;
   soldAmount?: number;
+  boughtAmount?: number;
   gasPaidNative?: number;
   gasPaidUsd?: number;
 }> {
@@ -493,16 +643,17 @@ export async function rebalanceHotWalletWithZeroX(params: {
   }
 
   const targetAddr = isTargetNative ? ZEROX_NATIVE_SENTINEL : targetToken.address;
+  const targetDecimals = isTargetNative ? 18 : targetToken.decimals;
   const targetUsd = Math.max(0.01, params.targetPriceUsd || params.pricesBySymbol[targetSym] || 0);
-  const requiredUsdWithBuffer = params.neededAmount * targetUsd * 1.035; // 3.5% DEX fee/slippage cushion
+  const requiredUsdWithBuffer = params.neededAmount * targetUsd * 1.035;
 
   const snapshot = await getEvmHotWalletSnapshot({
     networkId: params.networkId,
     address: params.hotAddress,
   });
 
-  // Pick a source token in Hot MPC with enough surplus (always keep native gas reserve)
-  const candidates = [runtime.nativeSymbol, ...Object.keys(runtime.tokenContracts)].filter(
+  // Prefer spending stablecoins first before native gas asset
+  const candidates = [...Object.keys(runtime.tokenContracts), runtime.nativeSymbol].filter(
     (s) => s !== targetSym
   );
   let chosenSource: { symbol: string; sellAmount: number; decimals: number; tokenAddress: string } | null =
@@ -512,7 +663,7 @@ export async function rebalanceHotWalletWithZeroX(params: {
     const avail = snapshot[sym] ?? 0;
     const price = params.pricesBySymbol[sym] ?? (["USDT", "USDC"].includes(sym) ? 1 : 0);
     if (!avail || !price) continue;
-    const gasReserve = sym === runtime.nativeSymbol ? Math.min(0.01, avail * 0.15) : 0;
+    const gasReserve = sym === runtime.nativeSymbol ? Math.min(0.01, avail * 0.25) : 0;
     const spendable = Math.max(0, avail - gasReserve);
     if (spendable * price < requiredUsdWithBuffer) continue;
 
@@ -560,6 +711,7 @@ export async function rebalanceHotWalletWithZeroX(params: {
   }
 
   const zx = (await zxRes.json()) as {
+    buyAmount?: string;
     issues?: { allowance?: { spender?: string } | null };
     transaction?: { to: `0x${string}`; data: `0x${string}`; value?: string; gas?: string };
   };
@@ -567,63 +719,29 @@ export async function rebalanceHotWalletWithZeroX(params: {
     return { rebalanced: false, reason: "0x returned incomplete swap calldata." };
   }
 
-  const { organizationId, client } = getTurnkeySdk();
-  const tkAccount = await createAccount({
-    client,
-    organizationId,
-    signWith: params.hotAddress,
-  });
-  const publicClient = createPublicClient({ chain: runtime.chain, transport: http(runtime.rpcUrl) });
-  const walletClient = createWalletClient({
-    account: tkAccount,
-    chain: runtime.chain,
-    transport: http(runtime.rpcUrl),
-  });
-
-  // Approve ERC-20 allowance target if required by 0x AllowanceHolder
-  const spender = zx.issues?.allowance?.spender as `0x${string}` | undefined;
-  if (chosenSource.tokenAddress !== ZEROX_NATIVE_SENTINEL && spender) {
-    const currentAllow = await publicClient.readContract({
-      address: chosenSource.tokenAddress as `0x${string}`,
-      abi: ERC20_TRANSFER_ABI,
-      functionName: "allowance",
-      args: [params.hotAddress, spender],
-    });
-    if (currentAllow < BigInt(sellAmountBase)) {
-      const approveHash = await walletClient.writeContract({
-        address: chosenSource.tokenAddress as `0x${string}`,
-        abi: ERC20_TRANSFER_ABI,
-        functionName: "approve",
-        args: [spender, BigInt(sellAmountBase)],
-      });
-      const approveReceipt = await publicClient.waitForTransactionReceipt({ hash: approveHash });
-      if (approveReceipt.status !== "success") {
-        throw new Error(`0x ERC-20 approval reverted (hash: ${approveHash}).`);
-      }
-    }
-  }
-
-  const txHash = await walletClient.sendTransaction({
+  const exec = await executeTurnkeyCalldataTx({
+    networkId: params.networkId,
+    signerAddress: params.hotAddress,
     to: zx.transaction.to,
     data: zx.transaction.data,
-    value: BigInt(zx.transaction.value || "0"),
+    value: zx.transaction.value || "0",
+    approvalTokenAddress: chosenSource.tokenAddress,
+    approvalSpender: zx.issues?.allowance?.spender as `0x${string}` | undefined,
+    approvalAmountBase: sellAmountBase,
+    nativePriceUsd: params.pricesBySymbol[runtime.nativeSymbol] ?? 0,
   });
-  const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
-  if (receipt.status !== "success") {
-    throw new Error(`0x DEX rebalance swap reverted (hash: ${txHash}).`);
-  }
 
-  const gasWei = receipt.gasUsed * (receipt.effectiveGasPrice ?? 0n);
-  const gasPaidNative = Number(formatEther(gasWei));
-  const nativeUsd = params.pricesBySymbol[runtime.nativeSymbol] ?? 0;
-  const gasPaidUsd = Number((gasPaidNative * nativeUsd).toFixed(8));
+  const boughtAmount = zx.buyAmount
+    ? Number(Number(formatUnits(BigInt(zx.buyAmount), targetDecimals)).toFixed(8))
+    : params.neededAmount;
 
   return {
     rebalanced: true,
-    txHash,
+    txHash: exec.txHash,
     soldSymbol: chosenSource.symbol,
     soldAmount: chosenSource.sellAmount,
-    gasPaidNative,
-    gasPaidUsd,
+    boughtAmount,
+    gasPaidNative: exec.gasPaidNative,
+    gasPaidUsd: exec.gasPaidUsd,
   };
 }

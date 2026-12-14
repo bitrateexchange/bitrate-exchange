@@ -1,13 +1,16 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
+import { rebalanceHotChainsProactive } from "@/lib/server/bridge";
 import { isDatabaseConfigured } from "@/lib/server/db";
+import { runAutoHedger } from "@/lib/server/hedger";
 import {
   autoSweepPendingDeposits,
   getAdminTreasurySummary,
   listOpenLimitOrdersForMatch,
   markDepositSwept,
   matchOpenLimitOrders,
+  rebalanceHotToColdSafe,
   sweepTreasuryProfit,
   syncAllUserAddressesToAlchemy,
   updateWithdrawalStatus,
@@ -165,6 +168,38 @@ export async function POST(req: NextRequest) {
       const summary = await getAdminTreasurySummary();
       return NextResponse.json({
         sweptCount: res.sweptCount,
+        skippedReason: res.skippedReason,
+        summary,
+      });
+    }
+
+    if (body.action === "run_auto_hedger") {
+      const res = await runAutoHedger();
+      const summary = await getAdminTreasurySummary();
+      return NextResponse.json({
+        hedgedCount: res.hedgedCount,
+        totalHedgedUsd: res.totalHedgedUsd,
+        skippedReason: res.skippedReason,
+        summary,
+      });
+    }
+
+    if (body.action === "rebalance_hot_chains") {
+      const res = await rebalanceHotChainsProactive();
+      const summary = await getAdminTreasurySummary();
+      return NextResponse.json({
+        bridgedCount: res.bridgedCount,
+        skippedReason: res.reason,
+        summary,
+      });
+    }
+
+    if (body.action === "rebalance_hot_to_cold") {
+      const res = await rebalanceHotToColdSafe();
+      const summary = await getAdminTreasurySummary();
+      return NextResponse.json({
+        sweptCount: res.sweptCount,
+        totalSweptUsd: res.totalSweptUsd,
         skippedReason: res.skippedReason,
         summary,
       });

@@ -59,6 +59,8 @@ export interface SwapQuote {
   priceImpactPct: number;
   routeLabel: string;
   mode: "0x-live" | "market-router";
+  quoteToken?: string;
+  expiresAt?: number;
   tx?: {
     to: string;
     data: string;

@@ -15,6 +15,8 @@ export interface CoinInfoPayload {
   maxSupply: number | null;
   athUsd: number;
   athDate: string | null;
+  atlUsd: number;
+  atlDate: string | null;
   genesisDate: string | null;
   description: string;
   website: string | null;
@@ -42,11 +44,12 @@ function stripHtml(raw: string): string {
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const coinId = (searchParams.get("id") || "").trim().toLowerCase();
+  const symbol = (searchParams.get("symbol") || "").trim().toLowerCase();
   const address = (searchParams.get("address") || "").trim();
   const chain = (searchParams.get("chain") || "").trim().toLowerCase();
   const globalMcap = Number(searchParams.get("globalMcap") || "0");
 
-  const cacheKey = `coin-info:v1:${coinId}:${address}:${chain}`;
+  const cacheKey = `coin-info:v2:${coinId}:${symbol}:${address}:${chain}`;
   const cached = await getCached<CoinInfoPayload>(cacheKey);
   if (cached) {
     return NextResponse.json(cached);
@@ -104,6 +107,8 @@ export async function GET(req: NextRequest) {
             maxSupply: null,
             athUsd: Number(best.priceUsd) || 0,
             athDate: null,
+            atlUsd: 0,
+            atlDate: null,
             genesisDate: best.pairCreatedAt
               ? new Date(best.pairCreatedAt).toISOString().slice(0, 10)
               : null,
@@ -124,69 +129,96 @@ export async function GET(req: NextRequest) {
   }
 
   // 2. CoinGecko full metadata (official website, whitepaper, explorers, intro, supplies, FDV)
-  if (coinId && !coinId.startsWith("dex-") && !coinId.startsWith("binance-")) {
+  if ((coinId && !coinId.startsWith("dex-")) || symbol) {
     try {
       const apiKey = process.env.COINGECKO_API_KEY;
       const headers: Record<string, string> = { Accept: "application/json" };
       if (apiKey) headers["x-cg-demo-api-key"] = apiKey;
 
-      const url = `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(
-        coinId
-      )}?localization=false&tickers=false&market_data=true&community_data=false&developer_data=false&sparkline=false`;
+      let resolvedCgId = coinId && !coinId.startsWith("binance-") && !coinId.startsWith("dex-") ? coinId : "";
+      if (!resolvedCgId && symbol) {
+        try {
+          const searchRes = await fetch(
+            `https://api.coingecko.com/api/v3/search?query=${encodeURIComponent(symbol)}`,
+            { headers, cache: "no-store" }
+          );
+          if (searchRes.ok) {
+            const sData = (await searchRes.json()) as {
+              coins?: Array<{ id: string; symbol: string; market_cap_rank?: number | null }>;
+            };
+            const exact = (sData.coins ?? []).find(
+              (c) => c.symbol.toLowerCase() === symbol
+            );
+            resolvedCgId = exact?.id || "";
+          }
+        } catch {
+          // Ignore CoinGecko search miss
+        }
+      }
 
-      const res = await fetch(url, { headers, cache: "no-store" });
-      if (res.ok) {
-        const cg = (await res.json()) as {
-          id: string;
-          name: string;
-          symbol: string;
-          market_cap_rank?: number;
-          genesis_date?: string | null;
-          description?: { en?: string };
-          links?: {
-            homepage?: string[];
-            whitepaper?: string;
-            blockchain_site?: string[];
-            repos_url?: { github?: string[] };
-          };
-          market_data?: {
-            market_cap?: { usd?: number };
-            fully_diluted_valuation?: { usd?: number };
-            total_volume?: { usd?: number };
-            circulating_supply?: number;
-            total_supply?: number | null;
-            max_supply?: number | null;
-            ath?: { usd?: number };
-            ath_date?: { usd?: string };
-          };
-        };
+      if (resolvedCgId) {
+        const url = `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(
+          resolvedCgId
+        )}?localization=false&tickers=false&market_data=true&community_data=false&developer_data=false&sparkline=false`;
 
-        const md = cg.market_data;
-        const mcap = md?.market_cap?.usd ?? 0;
-        const payload: CoinInfoPayload = {
-          id: cg.id,
-          name: cg.name,
-          symbol: cg.symbol.toUpperCase(),
-          rank: cg.market_cap_rank ?? null,
-          marketCapUsd: mcap,
-          fdvUsd: md?.fully_diluted_valuation?.usd ?? mcap,
-          volume24hUsd: md?.total_volume?.usd ?? 0,
-          dominancePct: globalMcap > 0 && mcap > 0 ? (mcap / globalMcap) * 100 : null,
-          circulatingSupply: md?.circulating_supply ?? 0,
-          totalSupply: md?.total_supply ?? null,
-          maxSupply: md?.max_supply ?? null,
-          athUsd: md?.ath?.usd ?? 0,
-          athDate: md?.ath_date?.usd ? md.ath_date.usd.slice(0, 10) : null,
-          genesisDate: cg.genesis_date ?? null,
-          description: stripHtml(cg.description?.en || ""),
-          website: cg.links?.homepage?.find((u) => Boolean(u)) ?? null,
-          whitepaper: cg.links?.whitepaper || null,
-          explorers: (cg.links?.blockchain_site ?? []).filter((u) => Boolean(u)).slice(0, 3),
-          github: cg.links?.repos_url?.github?.find((u) => Boolean(u)) ?? null,
-          source: "coingecko",
-        };
-        await setCached(cacheKey, payload, 3600);
-        return NextResponse.json(payload);
+        const res = await fetch(url, { headers, cache: "no-store" });
+        if (res.ok) {
+          const cg = (await res.json()) as {
+            id: string;
+            name: string;
+            symbol: string;
+            market_cap_rank?: number;
+            genesis_date?: string | null;
+            description?: { en?: string };
+            links?: {
+              homepage?: string[];
+              whitepaper?: string;
+              blockchain_site?: string[];
+              repos_url?: { github?: string[] };
+            };
+            market_data?: {
+              market_cap?: { usd?: number };
+              fully_diluted_valuation?: { usd?: number };
+              total_volume?: { usd?: number };
+              circulating_supply?: number;
+              total_supply?: number | null;
+              max_supply?: number | null;
+              ath?: { usd?: number };
+              ath_date?: { usd?: string };
+              atl?: { usd?: number };
+              atl_date?: { usd?: string };
+            };
+          };
+
+          const md = cg.market_data;
+          const mcap = md?.market_cap?.usd ?? 0;
+          const payload: CoinInfoPayload = {
+            id: cg.id,
+            name: cg.name,
+            symbol: cg.symbol.toUpperCase(),
+            rank: cg.market_cap_rank ?? null,
+            marketCapUsd: mcap,
+            fdvUsd: md?.fully_diluted_valuation?.usd ?? mcap,
+            volume24hUsd: md?.total_volume?.usd ?? 0,
+            dominancePct: globalMcap > 0 && mcap > 0 ? (mcap / globalMcap) * 100 : null,
+            circulatingSupply: md?.circulating_supply ?? 0,
+            totalSupply: md?.total_supply ?? null,
+            maxSupply: md?.max_supply ?? null,
+            athUsd: md?.ath?.usd ?? 0,
+            athDate: md?.ath_date?.usd ? md.ath_date.usd.slice(0, 10) : null,
+            atlUsd: md?.atl?.usd ?? 0,
+            atlDate: md?.atl_date?.usd ? md.atl_date.usd.slice(0, 10) : null,
+            genesisDate: cg.genesis_date ?? null,
+            description: stripHtml(cg.description?.en || ""),
+            website: cg.links?.homepage?.find((u) => Boolean(u)) ?? null,
+            whitepaper: cg.links?.whitepaper || null,
+            explorers: (cg.links?.blockchain_site ?? []).filter((u) => Boolean(u)).slice(0, 3),
+            github: cg.links?.repos_url?.github?.find((u) => Boolean(u)) ?? null,
+            source: "coingecko",
+          };
+          await setCached(cacheKey, payload, 3600);
+          return NextResponse.json(payload);
+        }
       }
     } catch {
       // Fall through

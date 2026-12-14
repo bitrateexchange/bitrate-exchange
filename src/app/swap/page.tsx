@@ -180,6 +180,7 @@ export default function SwapPage() {
         buyAmount: Number(quote.buyAmount),
         priceUsd: fromCoin.current_price,
         feeUsd: quote.platformFeeUsd,
+        quoteToken: quote.quoteToken,
       });
       setStatus({
         type: "ok",
@@ -210,7 +211,7 @@ export default function SwapPage() {
                 </p>
               </div>
               <span className="shrink-0 rounded-md bg-[#f0b90b]/15 px-2.5 py-1 text-xs font-semibold text-[#f0b90b]">
-                0.01% Fee
+                0.08% Fee
               </span>
             </div>
 
