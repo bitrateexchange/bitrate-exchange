@@ -50,6 +50,7 @@ export function TradeTerminal() {
   const { formatMoney, favorites, toggleFavorite, isFavorite } = usePreferences();
   const {
     address,
+    isAuthChecking,
     selectedChainId,
     sandboxBalances,
     trades,
@@ -1131,7 +1132,9 @@ export function TradeTerminal() {
                 >
                   {address
                     ? `Swap ${activeSym} → ${swapTargetCoin?.symbol.toUpperCase() || ""}`
-                    : "Sign In with Google to Swap"}
+                    : isAuthChecking
+                      ? "Loading Session..."
+                      : "Sign In with Google to Swap"}
                 </button>
               </div>
             ) : (
@@ -1183,7 +1186,11 @@ export function TradeTerminal() {
                     onClick={handleBuy}
                     className="w-full rounded bg-[#0ecb81] py-2 text-xs font-bold text-[#0b0e11] hover:opacity-90"
                   >
-                    {address ? `Buy ${activeSym}` : "Sign In with Google"}
+                    {address
+                      ? `Buy ${activeSym}`
+                      : isAuthChecking
+                        ? "Loading..."
+                        : "Sign In with Google"}
                   </button>
                 </div>
 
@@ -1236,7 +1243,11 @@ export function TradeTerminal() {
                     onClick={handleSell}
                     className="w-full rounded bg-[#f6465d] py-2 text-xs font-bold text-white hover:opacity-90"
                   >
-                    {address ? `Sell ${activeSym}` : "Sign In with Google"}
+                    {address
+                      ? `Sell ${activeSym}`
+                      : isAuthChecking
+                        ? "Loading..."
+                        : "Sign In with Google"}
                   </button>
                 </div>
               </div>

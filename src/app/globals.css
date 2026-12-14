@@ -99,42 +99,40 @@ html.light .binance-skeleton {
   transform-origin: bottom;
 }
 
-@keyframes brtBoomerLeft {
-  0% {
-    opacity: 0;
-    transform: translate(-18px, 16px) scale(0.75) rotate(-14deg);
-  }
-  45% {
-    opacity: 1;
-    transform: translate(2px, -3px) scale(1.08) rotate(3deg);
-  }
+@keyframes brtBoomerLeftLoop {
+  0%,
+  72%,
   100% {
-    opacity: 1;
     transform: translate(0, 0) scale(1) rotate(0deg);
+  }
+  12% {
+    transform: translate(5px, -6px) scale(1.14) rotate(8deg);
+  }
+  26% {
+    transform: translate(-2px, 2px) scale(0.96) rotate(-4deg);
   }
 }
 
-@keyframes brtBoomerRight {
-  0% {
-    opacity: 0;
-    transform: translate(18px, 16px) scale(0.75) rotate(14deg);
-  }
-  45% {
-    opacity: 1;
-    transform: translate(-2px, -3px) scale(1.08) rotate(-3deg);
-  }
+@keyframes brtBoomerRightLoop {
+  0%,
+  72%,
   100% {
-    opacity: 1;
     transform: translate(0, 0) scale(1) rotate(0deg);
+  }
+  12% {
+    transform: translate(-5px, -6px) scale(1.14) rotate(-8deg);
+  }
+  26% {
+    transform: translate(2px, 2px) scale(0.96) rotate(4deg);
   }
 }
 
 .brt-boomer-left {
-  animation: brtBoomerLeft 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: brtBoomerLeftLoop 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 .brt-boomer-right {
-  animation: brtBoomerRight 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: brtBoomerRightLoop 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 /* Authentic Binance Dark Charcoal Palette (#181A20 page + #1E2329 cards) */

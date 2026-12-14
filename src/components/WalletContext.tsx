@@ -40,6 +40,7 @@ interface WalletContextValue {
   account: CexAccount | null;
   googleUser: GoogleUser | null;
   address: `0x${string}` | null;
+  isAuthChecking: boolean;
   selectedChainId: number;
   persistenceMode: "neon-postgres" | "local-fallback";
   onChainBalances: OnChainBalances;
@@ -106,11 +107,13 @@ const ACCOUNT_STORAGE_KEY = "apexdex_cex_account_v1";
 const BALANCES_STORAGE_KEY = "bitdeck_spot_balances_v2";
 const TRADES_STORAGE_KEY = "apexdex_trade_history_v1";
 const LIMIT_ORDERS_KEY = "apexdex_limit_orders_v1";
+const TRANSFERS_STORAGE_KEY = "apexdex_transfers_v1";
 
 const WalletContext = createContext<WalletContextValue | null>(null);
 
 export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [account, setAccount] = useState<CexAccount | null>(null);
+  const [isAuthChecking, setIsAuthChecking] = useState(true);
   const [selectedChainId, setSelectedChainId] = useState<number>(56);
   const [persistenceMode, setPersistenceMode] = useState<"neon-postgres" | "local-fallback">(
     "local-fallback"
@@ -164,9 +167,42 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       if (savedTrades) setTrades(JSON.parse(savedTrades) as TradeRecord[]);
       const savedOrders = window.localStorage.getItem(LIMIT_ORDERS_KEY);
       if (savedOrders) setLimitOrders(JSON.parse(savedOrders) as LimitOrder[]);
+      const savedTransfers = window.localStorage.getItem(TRANSFERS_STORAGE_KEY);
+      if (savedTransfers) setTransfers(JSON.parse(savedTransfers) as TransferRecord[]);
     } catch {
       // Ignore malformed local storage
     }
+  }, []);
+
+  const cacheNeonSnapshot = useCallback(
+    (snap: {
+      user: CexAccount;
+      balances?: Record<string, number>;
+      trades?: TradeRecord[];
+      limitOrders?: LimitOrder[];
+      transfers?: TransferRecord[];
+    }) => {
+      if (typeof window === "undefined") return;
+      try {
+        window.localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(snap.user));
+        window.localStorage.setItem(BALANCES_STORAGE_KEY, JSON.stringify(snap.balances ?? {}));
+        window.localStorage.setItem(TRADES_STORAGE_KEY, JSON.stringify(snap.trades ?? []));
+        window.localStorage.setItem(LIMIT_ORDERS_KEY, JSON.stringify(snap.limitOrders ?? []));
+        window.localStorage.setItem(TRANSFERS_STORAGE_KEY, JSON.stringify(snap.transfers ?? []));
+      } catch {
+        // Ignore storage quota errors
+      }
+    },
+    []
+  );
+
+  const clearCachedSnapshot = useCallback(() => {
+    if (typeof window === "undefined") return;
+    window.localStorage.removeItem(ACCOUNT_STORAGE_KEY);
+    window.localStorage.removeItem(BALANCES_STORAGE_KEY);
+    window.localStorage.removeItem(TRADES_STORAGE_KEY);
+    window.localStorage.removeItem(LIMIT_ORDERS_KEY);
+    window.localStorage.removeItem(TRANSFERS_STORAGE_KEY);
   }, []);
 
   const refreshAccountSnapshot = useCallback(async () => {
@@ -194,6 +230,20 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           setTrades(data.trades ?? []);
           setLimitOrders(data.limitOrders ?? []);
           setTransfers(data.transfers ?? []);
+          cacheNeonSnapshot({
+            user: data.user,
+            balances: data.balances,
+            trades: data.trades,
+            limitOrders: data.limitOrders,
+            transfers: data.transfers,
+          });
+        } else {
+          setAccount(null);
+          setSandboxBalances({});
+          setTrades([]);
+          setLimitOrders([]);
+          setTransfers([]);
+          clearCachedSnapshot();
         }
         return;
       }
@@ -202,12 +252,15 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       loadLocalFallback();
     } catch {
       loadLocalFallback();
+    } finally {
+      setIsAuthChecking(false);
     }
-  }, [loadLocalFallback]);
+  }, [cacheNeonSnapshot, clearCachedSnapshot, loadLocalFallback]);
 
   useEffect(() => {
+    loadLocalFallback();
     void refreshAccountSnapshot();
-  }, [refreshAccountSnapshot]);
+  }, [loadLocalFallback, refreshAccountSnapshot]);
 
   const address = account?.depositAddress ?? null;
 
@@ -320,6 +373,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         setTrades(data.trades ?? []);
         setLimitOrders(data.limitOrders ?? []);
         setTransfers(data.transfers ?? []);
+        setIsAuthChecking(false);
+        cacheNeonSnapshot({
+          user: data.user,
+          balances: data.balances,
+          trades: data.trades,
+          limitOrders: data.limitOrders,
+          transfers: data.transfers,
+        });
         if (data.brtBonusAwarded) {
           setShowBrtWelcomeModal(true);
         }
@@ -328,6 +389,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
       setPersistenceMode("local-fallback");
       persist<CexAccount | null>(ACCOUNT_STORAGE_KEY, setAccount, data.user);
+      setIsAuthChecking(false);
       if (data.brtBonusAwarded) {
         persist(BALANCES_STORAGE_KEY, setSandboxBalances, {
           ...sandboxBalances,
@@ -336,7 +398,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         setShowBrtWelcomeModal(true);
       }
     },
-    [sandboxBalances]
+    [cacheNeonSnapshot, sandboxBalances]
   );
 
   const signInWithExistingGoogleCredential = useCallback(async (credential: string) => {
@@ -370,12 +432,21 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         setTrades(data.trades ?? []);
         setLimitOrders(data.limitOrders ?? []);
         setTransfers(data.transfers ?? []);
+        setIsAuthChecking(false);
+        cacheNeonSnapshot({
+          user: data.user,
+          balances: data.balances,
+          trades: data.trades,
+          limitOrders: data.limitOrders,
+          transfers: data.transfers,
+        });
         if (data.brtBonusAwarded) {
           setShowBrtWelcomeModal(true);
         }
       } else {
         setPersistenceMode("local-fallback");
         persist<CexAccount | null>(ACCOUNT_STORAGE_KEY, setAccount, data.user);
+        setIsAuthChecking(false);
       }
       return { signedIn: true };
     }
@@ -385,7 +456,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       name: data.name,
       picture: data.picture,
     };
-  }, []);
+  }, [cacheNeonSnapshot]);
 
   const signOut = useCallback(async () => {
     try {
@@ -393,9 +464,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore network clear errors
     }
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem(ACCOUNT_STORAGE_KEY);
-    }
+    clearCachedSnapshot();
     setAccount(null);
     if (persistenceMode === "neon-postgres") {
       setSandboxBalances({});
@@ -403,7 +472,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       setLimitOrders([]);
       setTransfers([]);
     }
-  }, [persistenceMode]);
+  }, [clearCachedSnapshot, persistenceMode]);
 
   const executeSpotTrade = useCallback(
     async (params: {
@@ -785,6 +854,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     account,
     googleUser: account,
     address,
+    isAuthChecking,
     selectedChainId,
     persistenceMode,
     onChainBalances,

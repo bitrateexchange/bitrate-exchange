@@ -35,7 +35,7 @@ const STABLES = new Set(["usdt", "usdc", "dai", "fdusd", "usde", "tusd", "pyusd"
 
 export function HomeLanding() {
   const { formatMoney, formatCompactMoney } = usePreferences();
-  const { address, openWalletModal } = useWallet();
+  const { address, isAuthChecking, openWalletModal } = useWallet();
   const { coins } = useMarketsList();
   const liveTickers = useBinanceAllTickers();
 
@@ -148,7 +148,16 @@ export function HomeLanding() {
 
           {/* Action Row */}
           <div className="flex flex-wrap items-center gap-3 pt-2">
-            {!address ? (
+            {address ? (
+              <Link
+                href="/trade"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#f0b90b] px-7 py-3.5 text-sm font-bold text-[#0b0e11] transition hover:bg-[#fcd535]"
+              >
+                Open Spot Terminal <ArrowRight className="h-4 w-4" />
+              </Link>
+            ) : isAuthChecking ? (
+              <div className="h-12 w-52 rounded-lg border border-[#2b3139] bg-[#181a20] binance-skeleton" />
+            ) : (
               <button
                 type="button"
                 onClick={openWalletModal}
@@ -162,13 +171,6 @@ export function HomeLanding() {
                   +2,000 BRT
                 </span>
               </button>
-            ) : (
-              <Link
-                href="/trade"
-                className="inline-flex items-center gap-2 rounded-lg bg-[#f0b90b] px-7 py-3.5 text-sm font-bold text-[#0b0e11] transition hover:bg-[#fcd535]"
-              >
-                Open Spot Terminal <ArrowRight className="h-4 w-4" />
-              </Link>
             )}
             <Link
               href="/markets"
@@ -178,7 +180,7 @@ export function HomeLanding() {
             </Link>
             <Link
               href="/brt"
-              className="inline-flex items-center gap-2 rounded-lg border border-[#f0b90b]/40 bg-[#f0b90b]/10 px-4 py-3.5 text-xs font-bold text-[#f0b90b] transition hover:border-[#f0b90b] hover:bg-[#f0b90b]/15"
+              className="inline-flex items-center gap-2 rounded-lg border border-[#2b3139] bg-[#181a20] px-4 py-3.5 text-xs font-semibold text-[#eaecef] transition hover:border-[#f0b90b] hover:text-[#f0b90b]"
             >
               <img src="/bitrate-logo.png" alt="BRT" className="h-4 w-4 rounded-full object-cover" />
               BRT Token Reward

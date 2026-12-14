@@ -45,6 +45,7 @@ export function Navbar() {
   const {
     account,
     address,
+    isAuthChecking,
     sandboxBalances,
     openWalletModal,
   } = useWallet();
@@ -270,6 +271,11 @@ export function Navbar() {
                 </span>
               </Link>
             </div>
+          ) : isAuthChecking ? (
+            <div
+              className="h-8 w-28 shrink-0 rounded bg-[#2b3139] binance-skeleton sm:w-36"
+              aria-label="Loading account session"
+            />
           ) : (
             <button
               onClick={openWalletModal}

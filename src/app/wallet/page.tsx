@@ -40,6 +40,7 @@ const STABLES = new Set(["usdt", "usdc", "dai", "fdusd", "usde", "tusd", "pyusd"
 export default function WalletPage() {
   const {
     account,
+    isAuthChecking,
     sandboxBalances,
     trades,
     limitOrders,
@@ -284,7 +285,7 @@ export default function WalletPage() {
             </span>
           </div>
           {account && (
-            <div className="mt-3.5 inline-flex flex-wrap items-center gap-2.5 rounded-lg border border-[#f0b90b]/35 bg-[#f0b90b]/10 px-3 py-1.5 text-xs">
+            <div className="mt-3.5 inline-flex flex-wrap items-center gap-2.5 rounded-lg border border-[#2b3139] bg-[#0b0e11] px-3 py-1.5 text-xs">
               <CoinIcon src="/bitrate-logo.png" symbol="BRT" size={18} />
               <span className="font-semibold text-[#eaecef]">Bitrate Token:</span>
               <span className="font-mono font-bold text-[#f0b90b]">
@@ -649,7 +650,11 @@ export default function WalletPage() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h1 className="text-xl font-bold text-[#eaecef]">
-                      {account ? account.name : "Bitrate Spot Account"}
+                      {account
+                        ? account.name
+                        : isAuthChecking
+                          ? "Restoring Session..."
+                          : "Bitrate Spot Account"}
                     </h1>
                     <span className="rounded bg-[#0ecb81]/15 px-2 py-0.5 text-xs font-semibold text-[#0ecb81]">
                       Zero-KYC
@@ -663,7 +668,9 @@ export default function WalletPage() {
                   <div className="mt-1 text-sm text-[#848e9c]">
                     {account
                       ? account.email
-                      : "Sign in with Google to activate your account & per-coin deposit addresses."}
+                      : isAuthChecking
+                        ? "Checking your signed-in Bitrate account..."
+                        : "Sign in with Google to activate your account & per-coin deposit addresses."}
                   </div>
                 </div>
               </div>
@@ -693,6 +700,8 @@ export default function WalletPage() {
                     <div className="mt-0.5 font-semibold text-[#eaecef]">Regular User</div>
                   </div>
                 </div>
+              ) : isAuthChecking ? (
+                <div className="h-10 w-40 rounded-lg bg-[#2b3139] binance-skeleton" />
               ) : (
                 <button
                   type="button"
@@ -705,7 +714,7 @@ export default function WalletPage() {
             </div>
 
             {/* Get Started Stepper (Auto-removed once all 3 steps are completed) */}
-            {!getStartedComplete && (
+            {!isAuthChecking && !getStartedComplete && (
               <div className="space-y-3">
                 <h2 className="text-xl font-bold text-[#eaecef]">Get Started</h2>
                 <div className="grid gap-3.5 md:grid-cols-3">
@@ -944,13 +953,25 @@ export default function WalletPage() {
                   Dedicated blockchain deposit addresses assigned to your Bitrate Spot account
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={openWalletModal}
-                className="rounded-md bg-[#f0b90b] px-4 py-1.5 text-xs font-bold text-[#0b0e11] hover:bg-[#fcd535]"
-              >
-                {account ? "Open Deposit QR Generator" : "Sign In with Google"}
-              </button>
+              {account ? (
+                <button
+                  type="button"
+                  onClick={openWalletModal}
+                  className="rounded-md bg-[#f0b90b] px-4 py-1.5 text-xs font-bold text-[#0b0e11] hover:bg-[#fcd535]"
+                >
+                  Open Deposit QR Generator
+                </button>
+              ) : isAuthChecking ? (
+                <div className="h-7 w-32 rounded bg-[#2b3139] binance-skeleton" />
+              ) : (
+                <button
+                  type="button"
+                  onClick={openWalletModal}
+                  className="rounded-md bg-[#f0b90b] px-4 py-1.5 text-xs font-bold text-[#0b0e11] hover:bg-[#fcd535]"
+                >
+                  Sign In with Google
+                </button>
+              )}
             </div>
 
             {account?.depositAddresses ? (
@@ -985,6 +1006,8 @@ export default function WalletPage() {
                   </div>
                 ))}
               </div>
+            ) : isAuthChecking ? (
+              <div className="h-32 rounded-lg border border-[#2b3139] bg-[#0b0e11] binance-skeleton" />
             ) : (
               <div className="rounded-lg border border-[#2b3139] bg-[#0b0e11] p-6 text-center text-xs text-[#848e9c]">
                 Sign in with Google to generate your dedicated per-coin deposit addresses.
@@ -1271,12 +1294,12 @@ export default function WalletPage() {
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-[#f0b90b]/35 bg-[#f0b90b]/10 p-3.5">
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-[#2b3139] bg-[#0b0e11] p-3.5">
                   <div className="flex items-center gap-3">
                     <img
                       src="/bitrate-logo.png"
                       alt="BRT"
-                      className="h-9 w-9 shrink-0 rounded-full border border-[#f0b90b]/40 object-cover"
+                      className="h-9 w-9 shrink-0 rounded-full border border-[#2b3139] object-cover"
                     />
                     <div>
                       <div className="font-bold text-[#eaecef]">Bitrate Token (BRT)</div>
@@ -1307,6 +1330,8 @@ export default function WalletPage() {
                   </button>
                 </div>
               </div>
+            ) : isAuthChecking ? (
+              <div className="h-28 rounded-lg border border-[#2b3139] bg-[#0b0e11] binance-skeleton" />
             ) : (
               <div className="rounded-lg border border-[#2b3139] bg-[#0b0e11] p-6 text-center text-xs text-[#848e9c]">
                 Sign in with Google to view your profile details.
@@ -1359,12 +1384,12 @@ export default function WalletPage() {
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-[#f0b90b]/35 bg-[#f0b90b]/10 p-3.5">
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-[#2b3139] bg-[#0b0e11] p-3.5">
               <div className="flex items-center gap-3">
                 <img
                   src="/bitrate-logo.png"
                   alt="BRT"
-                  className="h-8 w-8 shrink-0 rounded-full border border-[#f0b90b]/40 object-cover"
+                  className="h-8 w-8 shrink-0 rounded-full border border-[#2b3139] object-cover"
                 />
                 <div>
                   <div className="font-bold text-[#eaecef]">Bitrate Token (BRT) Allocation</div>

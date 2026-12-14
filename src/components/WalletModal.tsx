@@ -478,9 +478,9 @@ export function WalletModal() {
               </div>
 
               {googleClientId ? (
-                <div className="group relative flex h-12 w-full items-center justify-between overflow-hidden rounded-xl border border-[#f0b90b]/45 bg-gradient-to-r from-[#1b2028] via-[#242a34] to-[#1b2028] px-4 shadow-[0_0_24px_rgba(240,185,11,0.12)] transition group-hover:border-[#f0b90b] hover:border-[#f0b90b] hover:shadow-[0_0_28px_rgba(240,185,11,0.22)]">
+                <div className="group relative flex h-12 w-full items-center justify-between overflow-hidden rounded-lg border border-[#2b3139] bg-[#0b0e11] px-4 transition group-hover:border-[#f0b90b] hover:border-[#f0b90b] hover:bg-[#1e2329]">
                   <div className="pointer-events-none flex items-center gap-3">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white shadow-sm">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white">
                       <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
                         <path
                           fill="#4285F4"
@@ -500,11 +500,11 @@ export function WalletModal() {
                         />
                       </svg>
                     </span>
-                    <span className="text-sm font-bold tracking-tight text-[#eaecef]">
+                    <span className="text-sm font-semibold text-[#eaecef]">
                       Continue with Google
                     </span>
                   </div>
-                  <span className="pointer-events-none shrink-0 rounded-full border border-[#f0b90b]/40 bg-[#f0b90b]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#f0b90b]">
+                  <span className="pointer-events-none shrink-0 rounded border border-[#2b3139] bg-[#1e2329] px-2 py-0.5 text-[11px] font-semibold text-[#f0b90b]">
                     +2,000 BRT
                   </span>
                   <div
@@ -516,17 +516,17 @@ export function WalletModal() {
                 <button
                   type="button"
                   onClick={handleStartGoogleAuth}
-                  className="flex h-12 w-full items-center justify-between rounded-xl border border-[#f0b90b]/45 bg-gradient-to-r from-[#1b2028] via-[#242a34] to-[#1b2028] px-4 shadow-[0_0_24px_rgba(240,185,11,0.12)] transition hover:border-[#f0b90b] hover:shadow-[0_0_28px_rgba(240,185,11,0.22)]"
+                  className="flex h-12 w-full items-center justify-between rounded-lg border border-[#2b3139] bg-[#0b0e11] px-4 transition hover:border-[#f0b90b] hover:bg-[#1e2329]"
                 >
                   <span className="flex items-center gap-3">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white text-xs font-black text-[#0b0e11] shadow-sm">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white text-xs font-black text-[#0b0e11]">
                       G
                     </span>
-                    <span className="text-sm font-bold tracking-tight text-[#eaecef]">
+                    <span className="text-sm font-semibold text-[#eaecef]">
                       Continue with Google
                     </span>
                   </span>
-                  <span className="shrink-0 rounded-full border border-[#f0b90b]/40 bg-[#f0b90b]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#f0b90b]">
+                  <span className="shrink-0 rounded border border-[#2b3139] bg-[#1e2329] px-2 py-0.5 text-[11px] font-semibold text-[#f0b90b]">
                     +2,000 BRT
                   </span>
                 </button>
@@ -603,15 +603,15 @@ export function WalletModal() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2.5 rounded-lg border border-[#f0b90b]/35 bg-[#f0b90b]/10 px-3 py-2 text-xs text-[#eaecef]">
+              <div className="flex items-center gap-2.5 rounded-lg border border-[#2b3139] bg-[#0b0e11] px-3 py-2 text-xs text-[#eaecef]">
                 <img
                   src="/bitrate-logo.png"
                   alt="BRT"
-                  className="h-6 w-6 shrink-0 rounded-full object-cover"
+                  className="h-5 w-5 shrink-0 rounded-full object-cover"
                 />
                 <span>
-                  Complete your profile to claim{" "}
-                  <strong className="text-[#f0b90b]">+2,000 BRT Tokens</strong> instantly!
+                  Complete your profile to receive{" "}
+                  <strong className="text-[#f0b90b]">+2,000 BRT Tokens</strong> instantly.
                 </span>
               </div>
 
