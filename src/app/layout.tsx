@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { LiveFooterTicker } from "@/components/LiveFooterTicker";
 import { Navbar } from "@/components/Navbar";
 import { PreferencesProvider } from "@/components/PreferencesContext";
+import { SiteFooter } from "@/components/SiteFooter";
 import { WalletProvider } from "@/components/WalletContext";
 import { WalletModal } from "@/components/WalletModal";
 import "./globals.css";
@@ -20,6 +21,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <WalletProvider>
             <Navbar />
             <main className="mx-auto max-w-[1600px] px-3 py-3 sm:px-4 sm:py-3.5">{children}</main>
+            <SiteFooter />
             <LiveFooterTicker />
             <WalletModal />
           </WalletProvider>

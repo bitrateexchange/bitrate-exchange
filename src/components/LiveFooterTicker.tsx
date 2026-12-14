@@ -62,7 +62,15 @@ export function LiveFooterTicker() {
         </div>
       </div>
 
-      <div className="shrink-0 text-[#848e9c]">Bitrate Spot • Zero KYC</div>
+      <div className="flex shrink-0 items-center gap-3 text-[#848e9c]">
+        <Link href="/privacy" className="transition hover:text-[#eaecef]">
+          Privacy
+        </Link>
+        <Link href="/terms" className="transition hover:text-[#eaecef]">
+          Terms
+        </Link>
+        <span>Bitrate Spot • Zero KYC</span>
+      </div>
     </footer>
   );
 }
