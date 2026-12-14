@@ -70,6 +70,7 @@ function PartyBoomer({ side }: { side: "left" | "right" }) {
 export function BrtRewardPopup() {
   const { showBrtWelcomeModal, dismissBrtWelcomeModal } = useWallet();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!showBrtWelcomeModal) return;
@@ -90,14 +91,14 @@ export function BrtRewardPopup() {
     const particles: ConfettiPiece[] = [];
     const spawnBurst = (originX: number, originY: number, dirX: number, count: number) => {
       for (let i = 0; i < count; i++) {
-        const angle = (dirX > 0 ? -Math.PI * 0.36 : -Math.PI * 0.64) + (Math.random() - 0.5) * 0.72;
-        const speed = 7 + Math.random() * 10;
+        const angle = (dirX > 0 ? -Math.PI * 0.34 : -Math.PI * 0.66) + (Math.random() - 0.5) * 0.68;
+        const speed = 7.5 + Math.random() * 10.5;
         const shapes: Array<ConfettiPiece["shape"]> = ["rect", "ribbon", "circle"];
         particles.push({
           x: originX,
           y: originY,
           vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed - Math.random() * 2,
+          vy: Math.sin(angle) * speed - Math.random() * 2.5,
           size: 5 + Math.random() * 6,
           color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)],
           rotation: Math.random() * Math.PI * 2,
@@ -106,41 +107,45 @@ export function BrtRewardPopup() {
           alpha: 1,
         });
       }
+      if (particles.length > 260) {
+        particles.splice(0, particles.length - 260);
+      }
     };
 
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    const cardLeft = Math.max(24, w / 2 - Math.min(220, w * 0.42));
-    const cardRight = Math.min(w - 24, w / 2 + Math.min(220, w * 0.42));
-    const originY = Math.min(h - 90, h * 0.62);
+    const fireTwinBoomers = (countPerSide: number) => {
+      const rect = cardRef.current?.getBoundingClientRect();
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const leftX = rect ? rect.left - 4 : Math.max(24, w / 2 - Math.min(220, w * 0.42));
+      const rightX = rect ? rect.right + 4 : Math.min(w - 24, w / 2 + Math.min(220, w * 0.42));
+      const originY = rect ? rect.bottom - 92 : Math.min(h - 90, h * 0.62);
 
-    spawnBurst(cardLeft, originY, 1, 46);
-    spawnBurst(cardRight, originY, -1, 46);
+      spawnBurst(leftX, originY, 1, countPerSide);
+      spawnBurst(rightX, originY, -1, countPerSide);
+    };
 
-    const secondTimer = window.setTimeout(() => {
-      spawnBurst(cardLeft, originY - 12, 1, 28);
-      spawnBurst(cardRight, originY - 12, -1, 28);
-    }, 260);
+    fireTwinBoomers(44);
+    const secondTimer = window.setTimeout(() => fireTwinBoomers(32), 320);
+    const loopTimer = window.setInterval(() => fireTwinBoomers(34), 2100);
 
     let rafId = 0;
-    const start = performance.now();
-
-    const tick = (now: number) => {
-      const elapsed = now - start;
+    const tick = () => {
       ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
 
-      let alive = false;
-      for (const p of particles) {
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
         p.vx *= 0.985;
-        p.vy = p.vy * 0.985 + 0.28; // gravity arc
+        p.vy = p.vy * 0.985 + 0.26; // gravity arc
         p.x += p.vx;
         p.y += p.vy;
         p.rotation += p.vRot;
-        if (elapsed > 1900) {
-          p.alpha = Math.max(0, p.alpha - 0.025);
+        if (p.vy > 1.5) {
+          p.alpha = Math.max(0, p.alpha - 0.016);
         }
-        if (p.alpha <= 0 || p.y > window.innerHeight + 40) continue;
-        alive = true;
+        if (p.alpha <= 0 || p.y > window.innerHeight + 40) {
+          particles.splice(i, 1);
+          continue;
+        }
 
         ctx.save();
         ctx.globalAlpha = p.alpha;
@@ -159,17 +164,14 @@ export function BrtRewardPopup() {
         ctx.restore();
       }
 
-      if (alive && elapsed < 3600) {
-        rafId = requestAnimationFrame(tick);
-      } else {
-        ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-      }
+      rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
 
     return () => {
       window.clearTimeout(secondTimer);
+      window.clearInterval(loopTimer);
       cancelAnimationFrame(rafId);
       window.removeEventListener("resize", resize);
     };
@@ -179,13 +181,10 @@ export function BrtRewardPopup() {
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm animate-fadeIn">
-      <canvas
-        ref={canvasRef}
-        className="pointer-events-none fixed inset-0 z-[65] h-full w-full"
-        aria-hidden="true"
-      />
-
-      <div className="relative z-[70] w-full max-w-md rounded-2xl border border-[#f0b90b]/55 bg-[#181a20] p-6 text-center shadow-[0_0_55px_rgba(240,185,11,0.22)] sm:p-8">
+      <div
+        ref={cardRef}
+        className="relative z-[70] w-full max-w-md rounded-2xl border border-[#f0b90b]/55 bg-[#181a20] p-6 text-center shadow-[0_0_55px_rgba(240,185,11,0.22)] sm:p-8"
+      >
         <PartyBoomer side="left" />
         <PartyBoomer side="right" />
 
@@ -254,6 +253,12 @@ export function BrtRewardPopup() {
           </Link>
         </div>
       </div>
+
+      <canvas
+        ref={canvasRef}
+        className="pointer-events-none fixed inset-0 z-[80] h-full w-full"
+        aria-hidden="true"
+      />
     </div>
   );
 }
