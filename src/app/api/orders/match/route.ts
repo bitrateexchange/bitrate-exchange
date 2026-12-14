@@ -9,21 +9,26 @@ import {
 } from "@/lib/server/ledger";
 import { fetchServerLivePrices } from "@/lib/server/prices";
 
-function isValidAdminBearer(req: NextRequest): boolean {
-  const adminSecret = process.env.ADMIN_API_SECRET?.trim();
-  const auth = req.headers.get("authorization");
-  if (!adminSecret || !auth) return false;
-  const expected = `Bearer ${adminSecret}`;
-  const a = Buffer.from(auth);
-  const b = Buffer.from(expected);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+function safeEquals(a: string, b: string): boolean {
+  const ab = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
 }
 
-/**
- * Limit Order Auto-Matcher:
- * Uses server-fetched live market prices (never trusting client prices) to fill open BUY/SELL orders.
- */
-export async function POST(req: NextRequest) {
+function isValidCronOrAdminAuth(req: NextRequest): boolean {
+  const auth = req.headers.get("authorization")?.trim();
+  const headerSecret = req.headers.get("x-cron-secret")?.trim();
+  const secrets = [process.env.CRON_SECRET?.trim(), process.env.ADMIN_API_SECRET?.trim()].filter(
+    (s): s is string => Boolean(s)
+  );
+  for (const secret of secrets) {
+    if (auth && safeEquals(auth, `Bearer ${secret}`)) return true;
+    if (headerSecret && safeEquals(headerSecret, secret)) return true;
+  }
+  return false;
+}
+
+async function runOrderMatch(req: NextRequest, requireAuthHeaderOnly: boolean) {
   try {
     if (!isDatabaseConfigured()) {
       return NextResponse.json(
@@ -32,10 +37,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const isAdmin = isValidAdminBearer(req);
+    const isCronOrAdmin = isValidCronOrAdminAuth(req);
     let targetUid: string | undefined;
 
-    if (!isAdmin) {
+    if (!isCronOrAdmin) {
+      if (requireAuthHeaderOnly) {
+        return NextResponse.json({ error: "Unauthorized cron trigger." }, { status: 401 });
+      }
       const session = await getServerSession();
       if (!session) {
         return NextResponse.json({ error: "Sign in required." }, { status: 401 });
@@ -84,4 +92,16 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+/**
+ * Limit Order Auto-Matcher (1-minute cron GET or interactive POST):
+ * Uses server-fetched live market prices (never trusting client prices) to fill open BUY/SELL orders.
+ */
+export async function GET(req: NextRequest) {
+  return runOrderMatch(req, true);
+}
+
+export async function POST(req: NextRequest) {
+  return runOrderMatch(req, false);
 }
