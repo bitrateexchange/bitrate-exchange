@@ -138,6 +138,7 @@ const SCHEMA_STATEMENTS = [
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS turnkey_wallet_id TEXT`,
   `ALTER TABLE deposits ADD COLUMN IF NOT EXISTS sweep_gas_paid_usd NUMERIC(28, 10) NOT NULL DEFAULT 0`,
   `ALTER TABLE deposits ADD COLUMN IF NOT EXISTS custody_destination TEXT`,
+  `ALTER TABLE deposits ADD COLUMN IF NOT EXISTS from_address TEXT`,
   `ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS gas_paid_usd NUMERIC(28, 10) NOT NULL DEFAULT 0`,
   `ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS net_gas_profit_usd NUMERIC(28, 10) NOT NULL DEFAULT 0`,
 ];

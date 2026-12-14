@@ -275,8 +275,8 @@ export function WalletModal() {
           },
         });
         googleBtnRef.current.innerHTML = "";
-        const availableWidth = googleBtnRef.current.parentElement?.clientWidth ?? 320;
-        const buttonWidth = Math.min(340, Math.max(230, availableWidth - 8));
+        const availableWidth = googleBtnRef.current.parentElement?.clientWidth ?? 360;
+        const buttonWidth = Math.min(400, Math.max(240, availableWidth));
         g.accounts.id.renderButton(googleBtnRef.current, {
           theme: "filled_black",
           size: "large",
@@ -478,19 +478,57 @@ export function WalletModal() {
               </div>
 
               {googleClientId ? (
-                <div className="flex w-full flex-col items-center justify-center overflow-hidden py-2">
-                  <div ref={googleBtnRef} className="max-w-full overflow-hidden" />
+                <div className="group relative flex h-12 w-full items-center justify-between overflow-hidden rounded-xl border border-[#f0b90b]/45 bg-gradient-to-r from-[#1b2028] via-[#242a34] to-[#1b2028] px-4 shadow-[0_0_24px_rgba(240,185,11,0.12)] transition group-hover:border-[#f0b90b] hover:border-[#f0b90b] hover:shadow-[0_0_28px_rgba(240,185,11,0.22)]">
+                  <div className="pointer-events-none flex items-center gap-3">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white shadow-sm">
+                      <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
+                        <path
+                          fill="#4285F4"
+                          d="M23.745 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-8.97z"
+                        />
+                        <path
+                          fill="#34A853"
+                          d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.1.74-2.51 1.18-4.22 1.18-3.24 0-5.99-2.19-6.97-5.14H1.03v3.14C3.05 21.18 7.21 24 12 24z"
+                        />
+                        <path
+                          fill="#FBBC05"
+                          d="M5.03 14.03c-.25-.74-.39-1.53-.39-2.34s.14-1.6.39-2.34V6.21H1.03C.37 7.52 0 9 0 10.69s.37 3.17 1.03 4.48l4-3.14z"
+                        />
+                        <path
+                          fill="#EA4335"
+                          d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.05 2.82 1.03 6.86l4 3.14C6.01 7.04 8.76 4.75 12 4.75z"
+                        />
+                      </svg>
+                    </span>
+                    <span className="text-sm font-bold tracking-tight text-[#eaecef]">
+                      Continue with Google
+                    </span>
+                  </div>
+                  <span className="pointer-events-none shrink-0 rounded-full border border-[#f0b90b]/40 bg-[#f0b90b]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#f0b90b]">
+                    +2,000 BRT
+                  </span>
+                  <div
+                    ref={googleBtnRef}
+                    className="absolute inset-0 z-10 flex cursor-pointer items-center justify-center opacity-[0.01]"
+                  />
                 </div>
               ) : (
                 <button
                   type="button"
                   onClick={handleStartGoogleAuth}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#f0b90b] py-3 text-sm font-bold text-[#0b0e11] transition hover:bg-[#fcd535]"
+                  className="flex h-12 w-full items-center justify-between rounded-xl border border-[#f0b90b]/45 bg-gradient-to-r from-[#1b2028] via-[#242a34] to-[#1b2028] px-4 shadow-[0_0_24px_rgba(240,185,11,0.12)] transition hover:border-[#f0b90b] hover:shadow-[0_0_28px_rgba(240,185,11,0.22)]"
                 >
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0b0e11] text-xs font-black text-[#f0b90b]">
-                    G
+                  <span className="flex items-center gap-3">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white text-xs font-black text-[#0b0e11] shadow-sm">
+                      G
+                    </span>
+                    <span className="text-sm font-bold tracking-tight text-[#eaecef]">
+                      Continue with Google
+                    </span>
                   </span>
-                  Continue with Google
+                  <span className="shrink-0 rounded-full border border-[#f0b90b]/40 bg-[#f0b90b]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#f0b90b]">
+                    +2,000 BRT
+                  </span>
                 </button>
               )}
             </div>
@@ -565,12 +603,24 @@ export function WalletModal() {
                 </div>
               </div>
 
+              <div className="flex items-center gap-2.5 rounded-lg border border-[#f0b90b]/35 bg-[#f0b90b]/10 px-3 py-2 text-xs text-[#eaecef]">
+                <img
+                  src="/bitrate-logo.png"
+                  alt="BRT"
+                  className="h-6 w-6 shrink-0 rounded-full object-cover"
+                />
+                <span>
+                  Complete your profile to claim{" "}
+                  <strong className="text-[#f0b90b]">+2,000 BRT Tokens</strong> instantly!
+                </span>
+              </div>
+
               <button
                 type="submit"
                 disabled={busy}
                 className="w-full rounded-lg bg-[#f0b90b] py-2.5 text-sm font-bold text-[#0b0e11] transition hover:bg-[#fcd535] disabled:opacity-50"
               >
-                {busy ? "Creating Account..." : "Create Bitrate Account"}
+                {busy ? "Creating Account..." : "Create Account & Claim 2,000 BRT"}
               </button>
             </form>
           )}

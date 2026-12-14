@@ -34,7 +34,7 @@ type SectionKey =
   | "account"
   | "settings";
 
-const CORE_ASSET_SYMBOLS = ["BNB", "BTC", "ETH", "USDT", "USDC", "SOL", "XRP", "DOGE", "TRX"];
+const CORE_ASSET_SYMBOLS = ["BNB", "BTC", "ETH", "USDT", "USDC", "SOL", "XRP", "DOGE", "TRX", "BRT"];
 const STABLES = new Set(["usdt", "usdc", "dai", "fdusd", "usde", "tusd", "pyusd"]);
 
 export default function WalletPage() {
@@ -43,6 +43,7 @@ export default function WalletPage() {
     sandboxBalances,
     trades,
     limitOrders,
+    transfers,
     openWalletModal,
     cancelLimitOrder,
     signOut,
@@ -76,8 +77,8 @@ export default function WalletPage() {
   const [assetSearch, setAssetSearch] = useState("");
   const [hideSmallAssets, setHideSmallAssets] = useState(false);
 
-  // Orders tab state
-  const [ordersTab, setOrdersTab] = useState<"open" | "history">("open");
+  // History tab state
+  const [ordersTab, setOrdersTab] = useState<"limit" | "spot" | "transfers" | "swap">("limit");
 
   const coins = useMemo(
     () =>
@@ -115,7 +116,9 @@ export default function WalletPage() {
         const valueUsd = amount * price;
         return {
           symbol: sym,
-          name: coin?.name ?? (sym === "USDT" ? "TetherUS" : sym),
+          name:
+            coin?.name ??
+            (sym === "USDT" ? "TetherUS" : sym === "BRT" ? "Bitrate Token" : sym),
           coinId: coin?.id ?? sym.toLowerCase(),
           image: coin?.image,
           amount,
@@ -165,7 +168,12 @@ export default function WalletPage() {
     return coins.filter((c) => !STABLES.has(c.symbol.toLowerCase())).slice(0, 12);
   }, [coins, favorites, mktTab, sandboxBalances]);
 
-  const openOrders = limitOrders.filter((o) => o.status === "open");
+  const spotTrades = trades.filter((t) => t.side !== "SWAP");
+  const swapTrades = trades.filter((t) => t.side === "SWAP");
+  const hasReceivedCrypto =
+    transfers.some((tr) => tr.direction === "RECEIVE") || totalUsd > 0 || trades.length > 0;
+  const hasTraded = trades.length > 0 || limitOrders.length > 0;
+  const getStartedComplete = Boolean(account && hasReceivedCrypto && hasTraded);
 
   const copyText = async (val: string, key: string) => {
     await navigator.clipboard.writeText(val);
@@ -275,7 +283,7 @@ export default function WalletPage() {
           <button
             type="button"
             onClick={() => {
-              setOrdersTab("history");
+              setOrdersTab("transfers");
               setSection("orders");
             }}
             className="rounded-md bg-[#2b3139] px-4 py-2 text-sm font-semibold text-[#eaecef] transition hover:bg-[#363d47]"
@@ -422,19 +430,30 @@ export default function WalletPage() {
                     </td>
                     <td className="py-3 pl-2 text-right sm:py-3.5">
                       <div className="inline-flex items-center gap-2.5 whitespace-nowrap text-xs sm:gap-3.5 sm:text-sm">
-                        <button
-                          type="button"
-                          onClick={openWalletModal}
-                          className="font-medium text-[#eaecef] underline decoration-[#474d57] underline-offset-4 hover:text-[#f0b90b]"
-                        >
-                          Receive
-                        </button>
-                        <Link
-                          href={`/trade?coin=${encodeURIComponent(row.coinId)}`}
-                          className="font-medium text-[#f0b90b] hover:underline"
-                        >
-                          Trade
-                        </Link>
+                        {row.symbol === "BRT" ? (
+                          <Link
+                            href="/brt"
+                            className="rounded border border-[#f0b90b]/40 bg-[#f0b90b]/10 px-2.5 py-0.5 text-xs font-semibold text-[#f0b90b] hover:bg-[#f0b90b]/20"
+                          >
+                            Pre-Launch
+                          </Link>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={openWalletModal}
+                              className="font-medium text-[#eaecef] underline decoration-[#474d57] underline-offset-4 hover:text-[#f0b90b]"
+                            >
+                              Receive
+                            </button>
+                            <Link
+                              href={`/trade?coin=${encodeURIComponent(row.coinId)}`}
+                              className="font-medium text-[#f0b90b] hover:underline"
+                            >
+                              Trade
+                            </Link>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -458,7 +477,7 @@ export default function WalletPage() {
               ["assets-overview", "Assets"],
               ["assets-spot", "Spot"],
               ["deposit-addresses", "Deposit"],
-              ["orders", "Orders"],
+              ["orders", "History"],
               ["account", "Account"],
               ["settings", "Settings"],
             ] as const
@@ -553,7 +572,7 @@ export default function WalletPage() {
             }`}
           >
             <FileText className="h-4 w-4 shrink-0" />
-            <span>Orders</span>
+            <span>History</span>
           </button>
 
           <button
@@ -640,10 +659,6 @@ export default function WalletPage() {
                     <div className="text-xs text-[#848e9c]">Spot Tier</div>
                     <div className="mt-0.5 font-semibold text-[#eaecef]">Regular User</div>
                   </div>
-                  <div>
-                    <div className="text-xs text-[#848e9c]">Spot Fee</div>
-                    <div className="mt-0.5 font-mono font-semibold text-[#0ecb81]">0.01%</div>
-                  </div>
                 </div>
               ) : (
                 <button
@@ -656,88 +671,102 @@ export default function WalletPage() {
               )}
             </div>
 
-            {/* Get Started Stepper (Zero-KYC 3-Step Workflow) */}
-            <div className="space-y-3">
-              <h2 className="text-xl font-bold text-[#eaecef]">Get Started</h2>
-              <div className="grid gap-3.5 md:grid-cols-3">
-                <div
-                  className={`rounded-xl border p-5 ${
-                    account
-                      ? "border-[#0ecb81]/40 bg-[#181a20]"
-                      : "border-[#f0b90b]/60 bg-[#181a20]"
-                  }`}
-                >
-                  <div className="mb-2 flex items-center justify-between text-xs">
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#2b3139] font-bold text-[#eaecef]">
-                      1
-                    </span>
-                    <span className={account ? "font-semibold text-[#0ecb81]" : "text-[#f0b90b]"}>
-                      {account ? "Completed" : "Step 1"}
-                    </span>
+            {/* Get Started Stepper (Auto-removed once all 3 steps are completed) */}
+            {!getStartedComplete && (
+              <div className="space-y-3">
+                <h2 className="text-xl font-bold text-[#eaecef]">Get Started</h2>
+                <div className="grid gap-3.5 md:grid-cols-3">
+                  <div
+                    className={`rounded-xl border p-5 ${
+                      account
+                        ? "border-[#0ecb81]/40 bg-[#181a20]"
+                        : "border-[#f0b90b]/60 bg-[#181a20]"
+                    }`}
+                  >
+                    <div className="mb-2 flex items-center justify-between text-xs">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#2b3139] font-bold text-[#eaecef]">
+                        1
+                      </span>
+                      <span className={account ? "font-semibold text-[#0ecb81]" : "text-[#f0b90b]"}>
+                        {account ? "Completed" : "Step 1"}
+                      </span>
+                    </div>
+                    <div className="text-base font-bold text-[#eaecef]">
+                      {account ? "Google Account Ready" : "Create Account"}
+                    </div>
+                    <p className="mt-1.5 text-sm text-[#848e9c]">
+                      {account
+                        ? "Zero-KYC spot trading & multi-chain deposit addresses active."
+                        : "Sign in with Google—no ID upload or verification gates."}
+                    </p>
+                    {!account && (
+                      <button
+                        type="button"
+                        onClick={openWalletModal}
+                        className="mt-3.5 rounded-md bg-[#f0b90b] px-4 py-2 text-sm font-bold text-[#0b0e11] hover:bg-[#fcd535]"
+                      >
+                        Sign In with Google
+                      </button>
+                    )}
                   </div>
-                  <div className="text-base font-bold text-[#eaecef]">
-                    {account ? "Google Account Ready" : "Create Account"}
-                  </div>
-                  <p className="mt-1.5 text-sm text-[#848e9c]">
-                    {account
-                      ? "Zero-KYC spot trading & multi-chain deposit addresses active."
-                      : "Sign in with Google—no ID upload or verification gates."}
-                  </p>
-                  {!account && (
+
+                  <div
+                    className={`rounded-xl border p-5 ${
+                      hasReceivedCrypto
+                        ? "border-[#0ecb81]/40 bg-[#181a20]"
+                        : "border-[#2b3139] bg-[#181a20]"
+                    }`}
+                  >
+                    <div className="mb-2 flex items-center justify-between text-xs">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#2b3139] font-bold text-[#eaecef]">
+                        2
+                      </span>
+                      <span className={hasReceivedCrypto ? "font-semibold text-[#0ecb81]" : "text-[#848e9c]"}>
+                        {hasReceivedCrypto ? "Completed" : "Pending"}
+                      </span>
+                    </div>
+                    <div className="text-base font-bold text-[#eaecef]">Receive Crypto</div>
+                    <p className="mt-1.5 text-sm text-[#848e9c]">
+                      Get per-coin addresses &amp; custom amount QR codes to receive crypto.
+                    </p>
                     <button
                       type="button"
                       onClick={openWalletModal}
-                      className="mt-3.5 rounded-md bg-[#f0b90b] px-4 py-2 text-sm font-bold text-[#0b0e11] hover:bg-[#fcd535]"
+                      className="mt-3.5 rounded-md border border-[#2b3139] bg-[#2b3139] px-4 py-2 text-sm font-semibold text-[#eaecef] hover:border-[#f0b90b] hover:text-[#f0b90b]"
                     >
-                      Sign In with Google
+                      Receive or Send Crypto
                     </button>
-                  )}
-                </div>
-
-                <div className="rounded-xl border border-[#2b3139] bg-[#181a20] p-5">
-                  <div className="mb-2 flex items-center justify-between text-xs">
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#2b3139] font-bold text-[#eaecef]">
-                      2
-                    </span>
-                    <span className="text-[#848e9c]">
-                      {totalUsd > 0 ? "Funded" : "Pending"}
-                    </span>
                   </div>
-                  <div className="text-base font-bold text-[#eaecef]">Receive Crypto</div>
-                  <p className="mt-1.5 text-sm text-[#848e9c]">
-                    Get per-coin addresses &amp; custom amount QR codes to receive crypto.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={openWalletModal}
-                    className="mt-3.5 rounded-md border border-[#2b3139] bg-[#2b3139] px-4 py-2 text-sm font-semibold text-[#eaecef] hover:border-[#f0b90b] hover:text-[#f0b90b]"
-                  >
-                    Receive or Send Crypto
-                  </button>
-                </div>
 
-                <div className="rounded-xl border border-[#2b3139] bg-[#181a20] p-5">
-                  <div className="mb-2 flex items-center justify-between text-xs">
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#2b3139] font-bold text-[#eaecef]">
-                      3
-                    </span>
-                    <span className="text-[#848e9c]">
-                      {trades.length > 0 ? "Active" : "Ready"}
-                    </span>
-                  </div>
-                  <div className="text-base font-bold text-[#eaecef]">Trade</div>
-                  <p className="mt-1.5 text-sm text-[#848e9c]">
-                    Place Market &amp; Limit Spot orders or paste any token contract address.
-                  </p>
-                  <Link
-                    href="/trade"
-                    className="mt-3.5 inline-block rounded-md border border-[#2b3139] bg-[#2b3139] px-4 py-2 text-sm font-semibold text-[#eaecef] hover:border-[#f0b90b] hover:text-[#f0b90b]"
+                  <div
+                    className={`rounded-xl border p-5 ${
+                      hasTraded
+                        ? "border-[#0ecb81]/40 bg-[#181a20]"
+                        : "border-[#2b3139] bg-[#181a20]"
+                    }`}
                   >
-                    Open Spot Terminal
-                  </Link>
+                    <div className="mb-2 flex items-center justify-between text-xs">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#2b3139] font-bold text-[#eaecef]">
+                        3
+                      </span>
+                      <span className={hasTraded ? "font-semibold text-[#0ecb81]" : "text-[#848e9c]"}>
+                        {hasTraded ? "Completed" : "Ready"}
+                      </span>
+                    </div>
+                    <div className="text-base font-bold text-[#eaecef]">Trade</div>
+                    <p className="mt-1.5 text-sm text-[#848e9c]">
+                      Place Market &amp; Limit Spot orders or paste any token contract address.
+                    </p>
+                    <Link
+                      href="/trade"
+                      className="mt-3.5 inline-block rounded-md border border-[#2b3139] bg-[#2b3139] px-4 py-2 text-sm font-semibold text-[#eaecef] hover:border-[#f0b90b] hover:text-[#f0b90b]"
+                    >
+                      Open Spot Terminal
+                    </Link>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {/* Est. Total Value Card */}
             {renderEstTotalCard()}
@@ -919,26 +948,31 @@ export default function WalletPage() {
 
         {section === "orders" && (
           <div className="rounded-xl border border-[#2b3139] bg-[#181a20] p-5">
-            <div className="mb-4 flex gap-5 border-b border-[#2b3139] pb-2.5 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setOrdersTab("open")}
-                className={ordersTab === "open" ? "text-[#f0b90b]" : "text-[#848e9c] hover:text-[#eaecef]"}
-              >
-                Open Limit Orders ({openOrders.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setOrdersTab("history")}
-                className={ordersTab === "history" ? "text-[#f0b90b]" : "text-[#848e9c] hover:text-[#eaecef]"}
-              >
-                Spot Trade History ({trades.length})
-              </button>
+            <div className="no-scrollbar mb-4 flex flex-nowrap gap-5 overflow-x-auto border-b border-[#2b3139] pb-2.5 text-xs font-semibold whitespace-nowrap">
+              {(
+                [
+                  ["limit", `Limit (${limitOrders.length})`],
+                  ["spot", `Spot Trade (${spotTrades.length})`],
+                  ["transfers", `Send & Receive (${transfers.length})`],
+                  ["swap", `Swap (${swapTrades.length})`],
+                ] as const
+              ).map(([tabKey, label]) => (
+                <button
+                  key={tabKey}
+                  type="button"
+                  onClick={() => setOrdersTab(tabKey)}
+                  className={`shrink-0 transition ${
+                    ordersTab === tabKey ? "text-[#f0b90b]" : "text-[#848e9c] hover:text-[#eaecef]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
 
-            {ordersTab === "open" ? (
-              openOrders.length === 0 ? (
-                <div className="py-8 text-center text-xs text-[#848e9c]">No open limit orders.</div>
+            {ordersTab === "limit" && (
+              limitOrders.length === 0 ? (
+                <div className="py-8 text-center text-xs text-[#848e9c]">No limit orders placed yet.</div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
@@ -949,11 +983,12 @@ export default function WalletPage() {
                         <th className="pb-2">Price</th>
                         <th className="pb-2">Amount</th>
                         <th className="pb-2">Total</th>
+                        <th className="pb-2">Status</th>
                         <th className="pb-2 text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#2b3139]/60">
-                      {openOrders.map((o) => (
+                      {limitOrders.map((o) => (
                         <tr key={o.id}>
                           <td className="py-2 font-semibold text-[#eaecef]">{o.symbol}/USDT</td>
                           <td className={o.side === "BUY" ? "py-2 font-semibold text-[#0ecb81]" : "py-2 font-semibold text-[#f6465d]"}>
@@ -964,14 +999,19 @@ export default function WalletPage() {
                             {o.tokenAmount.toFixed(4)} {o.symbol}
                           </td>
                           <td className="py-2 font-mono text-[#848e9c]">${o.amountUsdt.toFixed(2)}</td>
+                          <td className="py-2 capitalize text-[#848e9c]">{o.status}</td>
                           <td className="py-2 text-right">
-                            <button
-                              type="button"
-                              onClick={() => cancelLimitOrder(o.id)}
-                              className="rounded bg-[#2b3139] px-2.5 py-0.5 text-[11px] text-[#eaecef] hover:bg-[#f6465d]"
-                            >
-                              Cancel
-                            </button>
+                            {o.status === "open" ? (
+                              <button
+                                type="button"
+                                onClick={() => cancelLimitOrder(o.id)}
+                                className="rounded bg-[#2b3139] px-2.5 py-0.5 text-[11px] text-[#eaecef] hover:bg-[#f6465d]"
+                              >
+                                Cancel
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-[#848e9c]">—</span>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -979,43 +1019,175 @@ export default function WalletPage() {
                   </table>
                 </div>
               )
-            ) : trades.length === 0 ? (
-              <div className="py-8 text-center text-xs text-[#848e9c]">No spot trades executed yet.</div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="text-[#848e9c]">
-                    <tr>
-                      <th className="pb-2">Time</th>
-                      <th className="pb-2">Side</th>
-                      <th className="pb-2">Sold</th>
-                      <th className="pb-2">Bought</th>
-                      <th className="pb-2 text-right">Fee</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#2b3139]/60">
-                    {trades.map((t) => (
-                      <tr key={t.id}>
-                        <td className="py-2 text-[#848e9c]">
-                          {new Date(t.timestamp).toLocaleTimeString()}
-                        </td>
-                        <td className={t.side === "BUY" ? "py-2 font-semibold text-[#0ecb81]" : "py-2 font-semibold text-[#f6465d]"}>
-                          {t.side}
-                        </td>
-                        <td className="py-2 font-mono text-[#eaecef]">
-                          {t.sellAmount} {t.sellSymbol}
-                        </td>
-                        <td className="py-2 font-mono text-[#eaecef]">
-                          {t.buyAmount} {t.buySymbol}
-                        </td>
-                        <td className="py-2 text-right font-mono text-[#848e9c]">
-                          ${t.feeUsd.toFixed(2)}
-                        </td>
+            )}
+
+            {ordersTab === "spot" && (
+              spotTrades.length === 0 ? (
+                <div className="py-8 text-center text-xs text-[#848e9c]">No spot trades executed yet.</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="text-[#848e9c]">
+                      <tr>
+                        <th className="pb-2">Time</th>
+                        <th className="pb-2">Side</th>
+                        <th className="pb-2">Sold</th>
+                        <th className="pb-2">Bought</th>
+                        <th className="pb-2 text-right">Fee</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-[#2b3139]/60">
+                      {spotTrades.map((t) => (
+                        <tr key={t.id}>
+                          <td className="py-2 text-[#848e9c]">
+                            {new Date(t.timestamp).toLocaleString()}
+                          </td>
+                          <td className={t.side === "BUY" ? "py-2 font-semibold text-[#0ecb81]" : "py-2 font-semibold text-[#f6465d]"}>
+                            {t.side}
+                          </td>
+                          <td className="py-2 font-mono text-[#eaecef]">
+                            {t.sellAmount} {t.sellSymbol}
+                          </td>
+                          <td className="py-2 font-mono text-[#eaecef]">
+                            {t.buyAmount} {t.buySymbol}
+                          </td>
+                          <td className="py-2 text-right font-mono text-[#848e9c]">
+                            ${t.feeUsd.toFixed(4)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            )}
+
+            {ordersTab === "transfers" && (
+              transfers.length === 0 ? (
+                <div className="py-8 text-center text-xs text-[#848e9c]">
+                  No crypto receives or sends recorded yet.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[680px] text-left text-xs">
+                    <thead className="text-[#848e9c]">
+                      <tr>
+                        <th className="pb-2">Time</th>
+                        <th className="pb-2">Type</th>
+                        <th className="pb-2">Coin &amp; Amount</th>
+                        <th className="pb-2">Network</th>
+                        <th className="pb-2">From</th>
+                        <th className="pb-2">To</th>
+                        <th className="pb-2 text-right">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#2b3139]/60">
+                      {transfers.map((tr) => (
+                        <tr key={tr.id}>
+                          <td className="py-2.5 text-[#848e9c] whitespace-nowrap">
+                            {new Date(tr.timestamp).toLocaleString()}
+                          </td>
+                          <td className="py-2.5">
+                            <span
+                              className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
+                                tr.direction === "RECEIVE"
+                                  ? "bg-[#0ecb81]/15 text-[#0ecb81]"
+                                  : "bg-[#f0b90b]/15 text-[#f0b90b]"
+                              }`}
+                            >
+                              {tr.direction === "RECEIVE" ? "Receive" : "Send"}
+                            </span>
+                          </td>
+                          <td className="py-2.5 font-mono text-[#eaecef] whitespace-nowrap">
+                            {tr.direction === "RECEIVE" ? "+" : "-"}
+                            {tr.amount} {tr.symbol}
+                            {tr.feeAmount ? (
+                              <span className="ml-1 text-[10px] text-[#848e9c]">
+                                (Fee {tr.feeAmount})
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="py-2.5 uppercase text-[#848e9c]">{tr.networkId}</td>
+                          <td className="py-2.5 font-mono text-[11px] text-[#eaecef]">
+                            {tr.fromAddress ? (
+                              <span title={tr.fromAddress}>
+                                {tr.fromAddress.length > 14
+                                  ? `${tr.fromAddress.slice(0, 8)}...${tr.fromAddress.slice(-6)}`
+                                  : tr.fromAddress}
+                              </span>
+                            ) : (
+                              <span className="text-[#848e9c]">External Wallet</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 font-mono text-[11px] text-[#eaecef]">
+                            {tr.toAddress ? (
+                              <span title={tr.toAddress}>
+                                {tr.toAddress.length > 14
+                                  ? `${tr.toAddress.slice(0, 8)}...${tr.toAddress.slice(-6)}`
+                                  : tr.toAddress}
+                              </span>
+                            ) : (
+                              <span className="text-[#848e9c]">—</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 text-right whitespace-nowrap">
+                            <span className="text-[#0ecb81] capitalize">
+                              {tr.status.replace(/_/g, " ")}
+                            </span>
+                            {tr.txHash ? (
+                              <span
+                                title={tr.txHash}
+                                className="ml-1.5 font-mono text-[10px] text-[#848e9c]"
+                              >
+                                ({tr.txHash.slice(0, 6)}..{tr.txHash.slice(-4)})
+                              </span>
+                            ) : null}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            )}
+
+            {ordersTab === "swap" && (
+              swapTrades.length === 0 ? (
+                <div className="py-8 text-center text-xs text-[#848e9c]">No swaps executed yet.</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="text-[#848e9c]">
+                      <tr>
+                        <th className="pb-2">Time</th>
+                        <th className="pb-2">Paid</th>
+                        <th className="pb-2">Received</th>
+                        <th className="pb-2">Chain / Venue</th>
+                        <th className="pb-2 text-right">Fee</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#2b3139]/60">
+                      {swapTrades.map((s) => (
+                        <tr key={s.id}>
+                          <td className="py-2 text-[#848e9c]">
+                            {new Date(s.timestamp).toLocaleString()}
+                          </td>
+                          <td className="py-2 font-mono text-[#eaecef]">
+                            {s.sellAmount} {s.sellSymbol}
+                          </td>
+                          <td className="py-2 font-mono font-semibold text-[#0ecb81]">
+                            +{s.buyAmount} {s.buySymbol}
+                          </td>
+                          <td className="py-2 text-[#848e9c]">{s.chainName}</td>
+                          <td className="py-2 text-right font-mono text-[#848e9c]">
+                            ${s.feeUsd.toFixed(4)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )
             )}
           </div>
         )}
@@ -1050,6 +1222,32 @@ export default function WalletPage() {
                       {account.experienceLevel ?? "Standard"}
                       {account.age ? ` • Age ${account.age}` : ""}
                     </div>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-[#f0b90b]/35 bg-[#f0b90b]/10 p-3.5">
+                  <div className="flex items-center gap-3">
+                    <img
+                      src="/bitrate-logo.png"
+                      alt="BRT"
+                      className="h-9 w-9 shrink-0 rounded-full border border-[#f0b90b]/40 object-cover"
+                    />
+                    <div>
+                      <div className="font-bold text-[#eaecef]">Bitrate Token (BRT)</div>
+                      <div className="text-[11px] text-[#848e9c]">
+                        Pre-Launch Token Allocation ($0.00 current value)
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-mono text-sm font-bold text-[#f0b90b]">
+                      {(sandboxBalances.BRT ?? 0).toLocaleString()} BRT
+                    </div>
+                    <Link
+                      href="/brt"
+                      className="text-[11px] text-[#eaecef] hover:text-[#f0b90b] hover:underline"
+                    >
+                      View BRT Token
+                    </Link>
                   </div>
                 </div>
                 <div className="flex justify-end">
@@ -1111,6 +1309,30 @@ export default function WalletPage() {
                     </option>
                   ))}
                 </select>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-[#f0b90b]/35 bg-[#f0b90b]/10 p-3.5">
+              <div className="flex items-center gap-3">
+                <img
+                  src="/bitrate-logo.png"
+                  alt="BRT"
+                  className="h-8 w-8 shrink-0 rounded-full border border-[#f0b90b]/40 object-cover"
+                />
+                <div>
+                  <div className="font-bold text-[#eaecef]">Bitrate Token (BRT) Allocation</div>
+                  <div className="text-[11px] text-[#848e9c]">
+                    Pre-launch reward balance ($0.00 value until blockchain TGE)
+                  </div>
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="font-mono text-sm font-bold text-[#f0b90b]">
+                  {account ? `${(sandboxBalances.BRT ?? 0).toLocaleString()} BRT` : "2,000 BRT on Sign Up"}
+                </div>
+                <Link href="/brt" className="text-[11px] text-[#eaecef] hover:text-[#f0b90b] hover:underline">
+                  BRT Token Details →
+                </Link>
               </div>
             </div>
           </div>

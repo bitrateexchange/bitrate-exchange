@@ -11,6 +11,7 @@ import { isDatabaseConfigured } from "@/lib/server/db";
 import {
   findExistingExchangeUserUid,
   getUserSnapshotByUid,
+  grantSignupBrtBonusOnce,
   upsertExchangeUser,
 } from "@/lib/server/ledger";
 import type { ExperienceLevel } from "@/lib/types";
@@ -96,39 +97,44 @@ export async function POST(req: NextRequest) {
             picture,
           });
         }
+        const awarded = await grantSignupBrtBonusOnce(existingUid);
         const snapshot = await getUserSnapshotByUid(existingUid);
         if (snapshot.user) {
           const token = signSessionToken({ uid: snapshot.user.uid, email: snapshot.user.email });
           const res = NextResponse.json({
             authenticated: true,
             isExistingUser: true,
+            brtBonusAwarded: awarded,
             persistence: "neon-postgres",
             user: snapshot.user,
             balances: snapshot.balances,
             trades: snapshot.trades,
             limitOrders: snapshot.limitOrders,
+            transfers: snapshot.transfers,
           });
           res.cookies.set(buildSessionCookieHeader(token));
           return res;
         }
       }
 
-      const user = await upsertExchangeUser({
+      const { brtBonusAwarded, ...profile } = await upsertExchangeUser({
         email,
         name,
         age: body.age,
         experienceLevel: body.experienceLevel,
         picture,
       });
-      const snapshot = await getUserSnapshotByUid(user.uid);
-      const token = signSessionToken({ uid: user.uid, email: user.email });
+      const snapshot = await getUserSnapshotByUid(profile.uid);
+      const token = signSessionToken({ uid: profile.uid, email: profile.email });
       const res = NextResponse.json({
         authenticated: true,
+        brtBonusAwarded,
         persistence: "neon-postgres",
-        user,
+        user: profile,
         balances: snapshot.balances,
         trades: snapshot.trades,
         limitOrders: snapshot.limitOrders,
+        transfers: snapshot.transfers,
       });
       res.cookies.set(buildSessionCookieHeader(token));
       return res;
@@ -138,6 +144,7 @@ export async function POST(req: NextRequest) {
     const token = signSessionToken({ uid, email });
     const res = NextResponse.json({
       authenticated: true,
+      brtBonusAwarded: true,
       persistence: "local-fallback",
       user: {
         uid,

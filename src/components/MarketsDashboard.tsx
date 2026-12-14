@@ -248,8 +248,8 @@ export function MarketsDashboard() {
           {(
             [
               ["favorites", `★ Favorites (${favorites.length})`],
-              ["top100", "Top 100"],
               ["all", `All Coins (${liveCoins.length || "..."})`],
+              ["top100", "Top 100"],
               ["gainers", "Top Gainers"],
               ["losers", "Top Losers"],
               ["defi", "DeFi & L2"],

@@ -46,8 +46,8 @@ export const LANGUAGES: LanguageOption[] = [
 ];
 
 const TRANSLATIONS: Record<string, Record<string, string>> = {
-  en: { markets: "Markets", spot: "Spot", swap: "Swap", assets: "Assets", about: "About", overview: "Markets Overview", signIn: "Sign In with Google", deposit: "Receive" },
-  hi: { markets: "बाज़ार", spot: "स्पॉट", swap: "स्वैप", assets: "एसेट्स", about: "हमारे बारे में", overview: "बाज़ार अवलोकन", signIn: "Google से साइन इन करें", deposit: "डिपॉज़िट" },
+  en: { markets: "Markets", spot: "Spot", swap: "Swap", assets: "Assets", about: "About", brtToken: "BRT Token", overview: "Markets Overview", signIn: "Sign In with Google", deposit: "Receive" },
+  hi: { markets: "बाज़ार", spot: "स्पॉट", swap: "स्वैप", assets: "एसेट्स", about: "हमारे बारे में", brtToken: "BRT टोकन", overview: "बाज़ार अवलोकन", signIn: "Google से साइन इन करें", deposit: "डिपॉज़िट" },
   ar: { markets: "الأسواق", spot: "تداول فوري", swap: "تبديل", assets: "الأصول", about: "من نحن", overview: "نظرة عامة على الأسواق", signIn: "تسجيل الدخول عبر Google", deposit: "إيداع" },
   es: { markets: "Mercados", spot: "Spot", swap: "Intercambiar", assets: "Activos", about: "Acerca de", overview: "Resumen de Mercados", signIn: "Iniciar con Google", deposit: "Depositar" },
   fr: { markets: "Marchés", spot: "Spot", swap: "Échanger", assets: "Actifs", about: "À propos", overview: "Aperçu des Marchés", signIn: "Connexion Google", deposit: "Dépôt" },

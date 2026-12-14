@@ -92,6 +92,7 @@ export async function POST(req: NextRequest) {
         txHash: act.hash,
         networkId,
         depositAddress: act.toAddress,
+        fromAddress: act.fromAddress,
         symbol: sym,
         amount: act.value,
         usdValue,

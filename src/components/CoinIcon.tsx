@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 
 export function CoinIcon({
   src,
@@ -14,38 +14,44 @@ export function CoinIcon({
   const candidates = useMemo(() => {
     const cleanSym = (symbol || "").replace(/[^a-zA-Z0-9]/g, "");
     const upper = cleanSym.toUpperCase();
-    const lower = cleanSym.toLowerCase();
     const list: string[] = [];
 
     const isCustomNonCg = Boolean(src && !src.includes("coingecko.com"));
 
+    if (upper === "BRT") {
+      list.push("/bitrate-logo.png");
+    }
     if (isCustomNonCg && src) {
+      list.push(src);
+    }
+    if (!isCustomNonCg && src && !src.includes("assets.coingecko.com/coins/images/2/")) {
       list.push(src);
     }
     if (upper) {
       list.push(`https://bin.bnbstatic.com/static/assets/logos/${upper}.png`);
     }
-    if (!isCustomNonCg && src && !src.includes("assets.coingecko.com/coins/images/2/")) {
-      list.push(src);
-    }
-    if (lower) {
-      list.push(`https://assets.coincap.io/assets/icons/${lower}@2x.png`);
-      list.push(
-        `https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/${lower}.png`
-      );
-    }
     return Array.from(new Set(list));
   }, [src, symbol]);
 
+  const candidatesKey = candidates.join("|");
   const [attemptIdx, setAttemptIdx] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
     setAttemptIdx(0);
     setLoaded(false);
-  }, [src, symbol]);
+  }, [candidatesKey]);
 
   const activeSrc = candidates[attemptIdx];
+
+  useEffect(() => {
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      setLoaded(true);
+    }
+  }, [activeSrc]);
+
   const label = (symbol || "?").slice(0, 2).toUpperCase();
 
   return (
@@ -57,11 +63,14 @@ export function CoinIcon({
       {activeSrc && (
         /* eslint-disable-next-line @next/next/no-img-element */
         <img
+          key={activeSrc}
+          ref={imgRef}
           src={activeSrc}
           alt={symbol}
           width={size}
           height={size}
-          loading="lazy"
+          loading="eager"
+          decoding="async"
           referrerPolicy="no-referrer"
           onLoad={() => setLoaded(true)}
           onError={() => {

@@ -152,12 +152,15 @@ export function HomeLanding() {
               <button
                 type="button"
                 onClick={openWalletModal}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#f0b90b] px-7 py-3.5 text-sm font-bold text-[#0b0e11] transition hover:bg-[#fcd535]"
+                className="inline-flex items-center gap-2.5 rounded-lg bg-[#f0b90b] px-6 py-3.5 text-sm font-bold text-[#0b0e11] transition hover:bg-[#fcd535]"
               >
                 <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0b0e11] text-xs font-black text-[#f0b90b]">
                   G
                 </span>
-                Sign Up with Google
+                <span>Sign Up with Google</span>
+                <span className="rounded bg-[#0b0e11]/15 px-1.5 py-0.5 text-[11px] font-extrabold text-[#0b0e11]">
+                  +2,000 BRT
+                </span>
               </button>
             ) : (
               <Link
@@ -172,6 +175,13 @@ export function HomeLanding() {
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#2b3139] bg-[#181a20] px-6 py-3.5 text-sm font-semibold text-[#eaecef] transition hover:border-[#f0b90b] hover:text-[#f0b90b]"
             >
               Explore Markets
+            </Link>
+            <Link
+              href="/brt"
+              className="inline-flex items-center gap-2 rounded-lg border border-[#f0b90b]/40 bg-[#f0b90b]/10 px-4 py-3.5 text-xs font-bold text-[#f0b90b] transition hover:border-[#f0b90b] hover:bg-[#f0b90b]/15"
+            >
+              <img src="/bitrate-logo.png" alt="BRT" className="h-4 w-4 rounded-full object-cover" />
+              BRT Token Reward
             </Link>
           </div>
         </div>

@@ -34,6 +34,9 @@ export function SiteFooter() {
           <Link href="/about" className="transition hover:text-[#f0b90b]">
             About
           </Link>
+          <Link href="/brt" className="transition hover:text-[#f0b90b]">
+            BRT Token
+          </Link>
           <Link href="/privacy" className="transition hover:text-[#f0b90b]">
             Privacy Policy
           </Link>

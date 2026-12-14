@@ -99,6 +99,24 @@ html.light .binance-skeleton {
   transform-origin: bottom;
 }
 
+@keyframes brtConfettiPop {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(0deg) scale(0.4);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--tx), var(--ty)) rotate(var(--tr)) scale(1.1);
+  }
+}
+
+.brt-confetti {
+  animation: brtConfettiPop 1.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
 /* Authentic Binance Dark Charcoal Palette (#181A20 page + #1E2329 cards) */
 html.dark,
 html.dark body {

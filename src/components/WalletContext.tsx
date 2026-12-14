@@ -4,8 +4,13 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { createPublicClient, formatEther, formatUnits, http } from "viem";
 import { ERC20_MIN_ABI, getChainById } from "@/lib/chains";
 import type { DepositAddresses } from "@/lib/deposit-networks";
-import { CHAIN_ID_TO_WITHDRAW_NETWORK, computeFixedWithdrawFee } from "@/lib/fees";
-import type { ExperienceLevel, GoogleUser, LimitOrder, TradeRecord } from "@/lib/types";
+import {
+  BRT_SIGNUP_BONUS,
+  CHAIN_ID_TO_WITHDRAW_NETWORK,
+  computeFixedWithdrawFee,
+  HOT_MPC_AUTO_LIMIT_USD,
+} from "@/lib/fees";
+import type { ExperienceLevel, GoogleUser, LimitOrder, TradeRecord, TransferRecord } from "@/lib/types";
 
 interface OnChainBalances {
   native: string;
@@ -41,9 +46,12 @@ interface WalletContextValue {
   sandboxBalances: Record<string, number>;
   trades: TradeRecord[];
   limitOrders: LimitOrder[];
+  transfers: TransferRecord[];
   isWalletModalOpen: boolean;
   openWalletModal: () => void;
   closeWalletModal: () => void;
+  showBrtWelcomeModal: boolean;
+  dismissBrtWelcomeModal: () => void;
   setSelectedChainId: (chainId: number) => void;
   signInWithGoogle: (params: {
     credential?: string;
@@ -119,6 +127,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [sandboxBalances, setSandboxBalances] = useState<Record<string, number>>(DEFAULT_BALANCES);
   const [trades, setTrades] = useState<TradeRecord[]>([]);
   const [limitOrders, setLimitOrders] = useState<LimitOrder[]>([]);
+  const [transfers, setTransfers] = useState<TransferRecord[]>([]);
+  const [showBrtWelcomeModal, setShowBrtWelcomeModal] = useState(false);
 
   const persist = <T,>(
     key: string,
@@ -173,6 +183,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         balances?: Record<string, number>;
         trades?: TradeRecord[];
         limitOrders?: LimitOrder[];
+        transfers?: TransferRecord[];
       };
 
       if (data.persistence === "neon-postgres") {
@@ -182,6 +193,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           setSandboxBalances(data.balances ?? {});
           setTrades(data.trades ?? []);
           setLimitOrders(data.limitOrders ?? []);
+          setTransfers(data.transfers ?? []);
         }
         return;
       }
@@ -288,11 +300,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
       const data = (await res.json()) as {
         error?: string;
+        brtBonusAwarded?: boolean;
         persistence?: "neon-postgres" | "local-fallback";
         user?: CexAccount;
         balances?: Record<string, number>;
         trades?: TradeRecord[];
         limitOrders?: LimitOrder[];
+        transfers?: TransferRecord[];
       };
 
       if (!res.ok || !data.user) {
@@ -305,13 +319,24 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         setSandboxBalances(data.balances ?? {});
         setTrades(data.trades ?? []);
         setLimitOrders(data.limitOrders ?? []);
+        setTransfers(data.transfers ?? []);
+        if (data.brtBonusAwarded) {
+          setShowBrtWelcomeModal(true);
+        }
         return;
       }
 
       setPersistenceMode("local-fallback");
       persist<CexAccount | null>(ACCOUNT_STORAGE_KEY, setAccount, data.user);
+      if (data.brtBonusAwarded) {
+        persist(BALANCES_STORAGE_KEY, setSandboxBalances, {
+          ...sandboxBalances,
+          BRT: Math.max(sandboxBalances.BRT ?? 0, BRT_SIGNUP_BONUS),
+        });
+        setShowBrtWelcomeModal(true);
+      }
     },
-    []
+    [sandboxBalances]
   );
 
   const signInWithExistingGoogleCredential = useCallback(async (credential: string) => {
@@ -323,6 +348,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     const data = (await res.json()) as {
       error?: string;
       authenticated?: boolean;
+      brtBonusAwarded?: boolean;
       persistence?: "neon-postgres" | "local-fallback";
       email?: string;
       name?: string;
@@ -331,6 +357,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       balances?: Record<string, number>;
       trades?: TradeRecord[];
       limitOrders?: LimitOrder[];
+      transfers?: TransferRecord[];
     };
     if (!res.ok) {
       throw new Error(data.error || "Google authentication failed.");
@@ -342,6 +369,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         setSandboxBalances(data.balances ?? {});
         setTrades(data.trades ?? []);
         setLimitOrders(data.limitOrders ?? []);
+        setTransfers(data.transfers ?? []);
+        if (data.brtBonusAwarded) {
+          setShowBrtWelcomeModal(true);
+        }
       } else {
         setPersistenceMode("local-fallback");
         persist<CexAccount | null>(ACCOUNT_STORAGE_KEY, setAccount, data.user);
@@ -370,6 +401,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       setSandboxBalances({});
       setTrades([]);
       setLimitOrders([]);
+      setTransfers([]);
     }
   }, [persistenceMode]);
 
@@ -734,9 +766,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         id: `wd_${Date.now().toString(36)}`,
         feeAmount: feeInfo.feeToken,
         feeUsd: feeInfo.feeUsd,
-        custodyTier: (params.assetPriceUsd ? params.amount * params.assetPriceUsd : params.amount) >= 2000
-          ? "cold_safe_review"
-          : "hot_mpc",
+        custodyTier:
+          (params.assetPriceUsd ? params.amount * params.assetPriceUsd : params.amount) >=
+          HOT_MPC_AUTO_LIMIT_USD
+            ? "cold_safe_review"
+            : "hot_mpc",
       };
     },
     [persistenceMode, sandboxBalances, selectedChainId]
@@ -757,9 +791,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     sandboxBalances,
     trades,
     limitOrders,
+    transfers,
     isWalletModalOpen,
     openWalletModal: () => setIsWalletModalOpen(true),
     closeWalletModal: () => setIsWalletModalOpen(false),
+    showBrtWelcomeModal,
+    dismissBrtWelcomeModal: () => setShowBrtWelcomeModal(false),
     setSelectedChainId,
     signInWithGoogle,
     signInWithExistingGoogleCredential,

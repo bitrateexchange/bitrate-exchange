@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BrtRewardPopup } from "@/components/BrtRewardPopup";
 import { LiveFooterTicker } from "@/components/LiveFooterTicker";
 import { Navbar } from "@/components/Navbar";
 import { PreferencesProvider } from "@/components/PreferencesContext";
@@ -24,6 +25,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <SiteFooter />
             <LiveFooterTicker />
             <WalletModal />
+            <BrtRewardPopup />
           </WalletProvider>
         </PreferencesProvider>
       </body>

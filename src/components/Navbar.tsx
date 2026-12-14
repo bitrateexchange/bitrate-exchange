@@ -55,6 +55,7 @@ export function Navbar() {
     { href: "/swap", label: t("swap") },
     { href: "/wallet", label: t("assets") },
     { href: "/about", label: t("about") },
+    { href: "/brt", label: t("brtToken") },
   ];
 
   useEffect(() => {

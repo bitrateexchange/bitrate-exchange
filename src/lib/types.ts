@@ -106,4 +106,19 @@ export interface LimitOrder {
   status: "open" | "filled" | "cancelled";
 }
 
+export interface TransferRecord {
+  id: string;
+  direction: "RECEIVE" | "SEND";
+  symbol: string;
+  amount: number;
+  feeAmount?: number;
+  usdValue: number;
+  networkId: string;
+  fromAddress?: string;
+  toAddress?: string;
+  txHash?: string;
+  status: string;
+  timestamp: number;
+}
+
 export type ExecutionMode = "sandbox" | "on-chain";

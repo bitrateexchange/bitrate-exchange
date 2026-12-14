@@ -3,6 +3,8 @@ export const BITDECK_SPOT_FEE_RATE = BITDECK_SPOT_FEE_BPS / 10_000; // 0.0001 = 
 
 export const MIN_DEPOSIT_USD = 5;
 export const MIN_WITHDRAW_USD = 5;
+export const HOT_MPC_AUTO_LIMIT_USD = 10_000;
+export const BRT_SIGNUP_BONUS = 2000;
 
 export interface WithdrawNetworkFeeRule {
   networkId: string;

@@ -1,6 +1,12 @@
 import type { PoolClient } from "@neondatabase/serverless";
 import type { DepositAddresses } from "@/lib/deposit-networks";
-import { BITDECK_SPOT_FEE_RATE, computeFixedWithdrawFee, MIN_DEPOSIT_USD } from "@/lib/fees";
+import {
+  BITDECK_SPOT_FEE_RATE,
+  BRT_SIGNUP_BONUS,
+  computeFixedWithdrawFee,
+  HOT_MPC_AUTO_LIMIT_USD,
+  MIN_DEPOSIT_USD,
+} from "@/lib/fees";
 import type { ExperienceLevel, LimitOrder, TradeRecord } from "@/lib/types";
 import { deriveDepositIdentity } from "./addresses";
 import { ensureSchema, getPool, withTransaction } from "./db";
@@ -98,13 +104,34 @@ export async function findExistingExchangeUserUid(email: string): Promise<string
   return res.rows[0]?.uid ?? null;
 }
 
+export async function grantSignupBrtBonusOnce(uid: string): Promise<boolean> {
+  return withTransaction(async (client) => {
+    const existing = await client.query<{ id: number }>(
+      `SELECT id FROM ledger_entries WHERE uid = $1 AND entry_type = 'SIGNUP_BONUS' LIMIT 1`,
+      [uid]
+    );
+    if (existing.rows.length > 0) {
+      return false;
+    }
+    await applyBalanceDelta(client, {
+      uid,
+      symbol: "BRT",
+      delta: BRT_SIGNUP_BONUS,
+      entryType: "SIGNUP_BONUS",
+      referenceId: `signup_brt_${uid}`,
+      note: "Welcome bonus: 2,000 BRT pre-launch Bitrate Tokens",
+    });
+    return true;
+  });
+}
+
 export async function upsertExchangeUser(params: {
   email: string;
   name?: string;
   age?: number;
   experienceLevel?: ExperienceLevel;
   picture?: string;
-}): Promise<DbUserProfile> {
+}): Promise<DbUserProfile & { brtBonusAwarded: boolean }> {
   await ensureSchema();
   const pool = getPool();
   const email = params.email.trim().toLowerCase();
@@ -187,6 +214,8 @@ export async function upsertExchangeUser(params: {
     void registerAddressesWithAlchemy([row.evm_address]);
   }
 
+  const brtBonusAwarded = await grantSignupBrtBonusOnce(row.uid);
+
   return {
     uid: row.uid,
     email: row.email,
@@ -204,6 +233,7 @@ export async function upsertExchangeUser(params: {
       xrpTag: row.xrp_tag,
     },
     signedInAt: new Date(row.created_at).getTime(),
+    brtBonusAwarded,
   };
 }
 
@@ -212,6 +242,7 @@ export async function getUserSnapshotByUid(uid: string): Promise<{
   balances: Record<string, number>;
   trades: TradeRecord[];
   limitOrders: LimitOrder[];
+  transfers: import("@/lib/types").TransferRecord[];
 }> {
   await ensureSchema();
   const pool = getPool();
@@ -233,11 +264,11 @@ export async function getUserSnapshotByUid(uid: string): Promise<{
   }>(`SELECT * FROM users WHERE uid = $1`, [uid]);
 
   if (userRes.rows.length === 0) {
-    return { user: null, balances: {}, trades: [], limitOrders: [] };
+    return { user: null, balances: {}, trades: [], limitOrders: [], transfers: [] };
   }
 
   const row = userRes.rows[0];
-  const [balRes, tradeRes, orderRes] = await Promise.all([
+  const [balRes, tradeRes, orderRes, depRes, wdRes] = await Promise.all([
     pool.query<{ symbol: string; balance: string }>(
       `SELECT symbol, balance FROM spot_balances WHERE uid = $1 AND balance > 0`,
       [uid]
@@ -266,7 +297,71 @@ export async function getUserSnapshotByUid(uid: string): Promise<{
       status: "open" | "filled" | "cancelled";
       created_at: Date;
     }>(`SELECT * FROM limit_orders WHERE uid = $1 ORDER BY created_at DESC LIMIT 50`, [uid]),
+    pool.query<{
+      id: number;
+      tx_hash: string;
+      network_id: string;
+      symbol: string;
+      amount: string;
+      usd_value: string;
+      deposit_address: string;
+      from_address: string | null;
+      status: string;
+      created_at: Date;
+    }>(`SELECT id, tx_hash, network_id, symbol, amount, usd_value, deposit_address, from_address, status, created_at FROM deposits WHERE uid = $1 ORDER BY created_at DESC LIMIT 50`, [uid]),
+    pool.query<{
+      id: string;
+      symbol: string;
+      network_id: string;
+      to_address: string;
+      amount: string;
+      fee_amount: string;
+      fee_usd: string;
+      custody_tier: string;
+      tx_hash: string | null;
+      status: string;
+      created_at: Date;
+    }>(`SELECT id, symbol, network_id, to_address, amount, fee_amount, fee_usd, custody_tier, tx_hash, status, created_at FROM withdrawals WHERE uid = $1 ORDER BY created_at DESC LIMIT 50`, [uid]),
   ]);
+
+  const getOriginAddressForNetwork = (networkId: string) => {
+    const id = networkId.toLowerCase();
+    if (id === "btc" || id === "bitcoin") return row.btc_address;
+    if (id === "sol" || id === "solana") return row.sol_address;
+    if (id === "trc20" || id === "tron") return row.tron_address;
+    if (id === "xrp") return row.xrp_address;
+    return process.env.TURNKEY_HOT_WALLET_ADDRESS?.trim() || row.evm_address;
+  };
+
+  const transfers: import("@/lib/types").TransferRecord[] = [
+    ...depRes.rows.map((d) => ({
+      id: `dep_${d.id}`,
+      direction: "RECEIVE" as const,
+      symbol: d.symbol,
+      amount: Number(d.amount),
+      usdValue: Number(d.usd_value),
+      networkId: d.network_id,
+      fromAddress: d.from_address ?? undefined,
+      toAddress: d.deposit_address,
+      txHash: d.tx_hash,
+      status: d.status,
+      timestamp: new Date(d.created_at).getTime(),
+    })),
+    ...wdRes.rows.map((w) => ({
+      id: w.id,
+      direction: "SEND" as const,
+      symbol: w.symbol,
+      amount: Number(w.amount),
+      feeAmount: Number(w.fee_amount),
+      usdValue: 0,
+      networkId: w.network_id,
+      fromAddress: getOriginAddressForNetwork(w.network_id),
+      toAddress: w.to_address,
+      txHash: w.tx_hash ?? undefined,
+      status: w.status,
+      timestamp: new Date(w.created_at).getTime(),
+    })),
+  ].sort((a, b) => b.timestamp - a.timestamp);
 
   const balances: Record<string, number> = {};
   for (const b of balRes.rows) {
@@ -318,6 +413,7 @@ export async function getUserSnapshotByUid(uid: string): Promise<{
       tokenAmount: Number(o.token_amount),
       status: o.status,
     })),
+    transfers,
   };
 }
 
@@ -334,6 +430,9 @@ export async function executeAtomicSpotTrade(params: {
 }): Promise<{ record: TradeRecord; balances: Record<string, number> }> {
   const sellKey = params.sellSymbol.toUpperCase();
   const buyKey = params.buySymbol.toUpperCase();
+  if (sellKey === "BRT" || buyKey === "BRT") {
+    throw new Error("BRT (Bitrate Token) is a pre-launch reward ($0.00). Trading opens at official TGE launch.");
+  }
   if (!Number.isFinite(params.sellAmount) || params.sellAmount <= 0) {
     throw new Error("Enter a valid positive amount.");
   }
@@ -442,6 +541,9 @@ export async function placeAtomicLimitOrder(params: {
   tokenAmount: number;
 }): Promise<{ order: LimitOrder; balances: Record<string, number> }> {
   const sym = params.symbol.toUpperCase();
+  if (sym === "BRT") {
+    throw new Error("BRT (Bitrate Token) is a pre-launch reward ($0.00). Limit orders open at official TGE launch.");
+  }
   const orderId = `lim_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
   return withTransaction(async (client) => {
@@ -545,6 +647,7 @@ export async function recordVerifiedDeposit(params: {
   txHash: string;
   networkId: string;
   depositAddress: string;
+  fromAddress?: string;
   symbol: string;
   amount: number;
   usdValue: number;
@@ -578,8 +681,8 @@ export async function recordVerifiedDeposit(params: {
 
     const dup = await client.query(
       `INSERT INTO deposits (
-         uid, tx_hash, network_id, symbol, amount, usd_value, deposit_address, confirmations, sweep_status, status
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'confirmed')
+         uid, tx_hash, network_id, symbol, amount, usd_value, deposit_address, from_address, confirmations, sweep_status, status
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'confirmed')
        ON CONFLICT (tx_hash, network_id) DO NOTHING
        RETURNING id`,
       [
@@ -590,6 +693,7 @@ export async function recordVerifiedDeposit(params: {
         params.amount,
         params.usdValue,
         addrLower,
+        params.fromAddress?.trim() || null,
         params.confirmations,
         params.usdValue >= 500 ? "pending_cold_safe_sweep" : "pending_hot_mpc_sweep",
       ]
@@ -631,6 +735,9 @@ export async function requestAtomicWithdrawal(params: {
   balances: Record<string, number>;
 }> {
   const sym = params.symbol.toUpperCase();
+  if (sym === "BRT") {
+    throw new Error("BRT (Bitrate Token) is a pre-launch reward ($0.00). On-chain withdrawals unlock after token launch.");
+  }
   if (!Number.isFinite(params.amount) || params.amount <= 0) {
     throw new Error("Enter a valid positive withdrawal amount.");
   }
@@ -654,7 +761,7 @@ export async function requestAtomicWithdrawal(params: {
   const withdrawalId = `wd_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const approxUsd = params.assetPriceUsd ? params.amount * params.assetPriceUsd : params.amount;
   const custodyTier: "hot_mpc" | "cold_safe_review" =
-    approxUsd >= 2000 ? "cold_safe_review" : "hot_mpc";
+    approxUsd >= HOT_MPC_AUTO_LIMIT_USD ? "cold_safe_review" : "hot_mpc";
 
   const wdResult = await withTransaction(async (client) => {
     await applyBalanceDelta(client, {
