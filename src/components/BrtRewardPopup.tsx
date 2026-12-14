@@ -25,8 +25,8 @@ function PartyBoomer({ side }: { side: "left" | "right" }) {
   const isLeft = side === "left";
   return (
     <div
-      className={`pointer-events-none absolute top-14 z-10 hidden sm:block ${
-        isLeft ? "-left-10 brt-boomer-left" : "-right-10 brt-boomer-right"
+      className={`pointer-events-none absolute bottom-16 z-10 ${
+        isLeft ? "-left-5 sm:-left-10 brt-boomer-left" : "-right-5 sm:-right-10 brt-boomer-right"
       }`}
       aria-hidden="true"
     >
@@ -112,14 +112,14 @@ export function BrtRewardPopup() {
     const h = window.innerHeight;
     const cardLeft = Math.max(24, w / 2 - Math.min(220, w * 0.42));
     const cardRight = Math.min(w - 24, w / 2 + Math.min(220, w * 0.42));
-    const originY = Math.max(120, h * 0.46);
+    const originY = Math.min(h - 90, h * 0.62);
 
     spawnBurst(cardLeft, originY, 1, 46);
     spawnBurst(cardRight, originY, -1, 46);
 
     const secondTimer = window.setTimeout(() => {
-      spawnBurst(cardLeft, originY - 20, 1, 28);
-      spawnBurst(cardRight, originY - 20, -1, 28);
+      spawnBurst(cardLeft, originY - 12, 1, 28);
+      spawnBurst(cardRight, originY - 12, -1, 28);
     }, 260);
 
     let rafId = 0;
@@ -198,10 +198,7 @@ export function BrtRewardPopup() {
           <X className="h-4 w-4" />
         </button>
 
-        <div className="mx-auto flex items-center justify-center gap-3">
-          <span className="brt-boomer-left inline-block text-2xl sm:hidden" aria-hidden="true">
-            🎉
-          </span>
+        <div className="mx-auto flex items-center justify-center">
           <div className="relative flex h-20 w-20 items-center justify-center rounded-full border-2 border-[#f0b90b]/60 bg-[#0b0e11] shadow-[0_0_28px_rgba(240,185,11,0.28)]">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -210,12 +207,6 @@ export function BrtRewardPopup() {
               className="h-12 w-12 object-contain"
             />
           </div>
-          <span
-            className="brt-boomer-right inline-block -scale-x-100 text-2xl sm:hidden"
-            aria-hidden="true"
-          >
-            🎉
-          </span>
         </div>
 
         <div className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-[#f0b90b]/40 bg-[#f0b90b]/10 px-3 py-1 text-xs font-semibold text-[#f0b90b]">
