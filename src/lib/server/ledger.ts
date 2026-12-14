@@ -1,0 +1,1446 @@
+import type { PoolClient } from "@neondatabase/serverless";
+import type { DepositAddresses } from "@/lib/deposit-networks";
+import { BITDECK_SPOT_FEE_RATE, computeFixedWithdrawFee, MIN_DEPOSIT_USD } from "@/lib/fees";
+import type { ExperienceLevel, LimitOrder, TradeRecord } from "@/lib/types";
+import { deriveDepositIdentity } from "./addresses";
+import { ensureSchema, getPool, withTransaction } from "./db";
+import { isAlchemyAutoWatchConfigured, registerAddressesWithAlchemy } from "./alchemy";
+import { fetchServerLivePrices } from "./prices";
+import {
+  executeTurnkeyEvmTransfer,
+  getChainMode,
+  getEvmHotWalletSnapshot,
+  getEvmHotWalletTokenBalance,
+  getEvmRuntimeConfig,
+  isTurnkeyConfigured,
+  isTurnkeyHotSignerReady,
+  provisionTurnkeyDepositAddresses,
+  rebalanceHotWalletWithZeroX,
+} from "./turnkey";
+
+export const FEE_TREASURY_UID = "BITRATE_TREASURY";
+
+export function getOwnerProfitWallet(): `0x${string}` | null {
+  const addr = process.env.OWNER_PROFIT_WALLET_ADDRESS?.trim();
+  if (!addr || !addr.startsWith("0x") || addr === "0x0000000000000000000000000000000000000000") {
+    return null;
+  }
+  return addr as `0x${string}`;
+}
+
+export interface DbUserProfile {
+  uid: string;
+  email: string;
+  name: string;
+  age?: number;
+  experienceLevel: ExperienceLevel;
+  picture?: string;
+  depositAddress: `0x${string}`;
+  depositAddresses: DepositAddresses;
+  signedInAt: number;
+}
+
+async function applyBalanceDelta(
+  client: PoolClient,
+  params: {
+    uid: string;
+    symbol: string;
+    delta: number;
+    entryType: string;
+    referenceId: string;
+    note?: string;
+  }
+): Promise<number> {
+  const sym = params.symbol.toUpperCase();
+
+  await client.query(
+    `INSERT INTO spot_balances (uid, symbol, balance, locked)
+     VALUES ($1, $2, 0, 0)
+     ON CONFLICT (uid, symbol) DO NOTHING`,
+    [params.uid, sym]
+  );
+
+  const res = await client.query<{ balance: string }>(
+    `SELECT balance FROM spot_balances WHERE uid = $1 AND symbol = $2 FOR UPDATE`,
+    [params.uid, sym]
+  );
+  const current = Number(res.rows[0]?.balance ?? "0");
+  const next = Number((current + params.delta).toFixed(10));
+
+  if (next < -1e-9) {
+    throw new Error(`Insufficient ${sym} balance (available: ${Math.max(0, current).toFixed(4)} ${sym}).`);
+  }
+
+  const safeNext = Math.max(0, next);
+  await client.query(
+    `UPDATE spot_balances SET balance = $1, updated_at = NOW() WHERE uid = $2 AND symbol = $3`,
+    [safeNext, params.uid, sym]
+  );
+
+  await client.query(
+    `INSERT INTO ledger_entries (uid, symbol, delta, balance_after, entry_type, reference_id, note)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [params.uid, sym, params.delta, safeNext, params.entryType, params.referenceId, params.note ?? null]
+  );
+
+  return safeNext;
+}
+
+export async function upsertExchangeUser(params: {
+  email: string;
+  name?: string;
+  age?: number;
+  experienceLevel?: ExperienceLevel;
+  picture?: string;
+}): Promise<DbUserProfile> {
+  await ensureSchema();
+  const pool = getPool();
+  const email = params.email.trim().toLowerCase();
+  const { uid, depositAddresses } = deriveDepositIdentity(email);
+  const cleanName = (params.name || email.split("@")[0]).trim();
+  const expLevel: ExperienceLevel =
+    params.experienceLevel === "intermediate" || params.experienceLevel === "advanced"
+      ? params.experienceLevel
+      : "beginner";
+
+  const res = await pool.query<{
+    uid: string;
+    email: string;
+    name: string;
+    age: number | null;
+    experience_level: string;
+    picture: string | null;
+    hd_index: number;
+    evm_address: string;
+    btc_address: string;
+    sol_address: string;
+    tron_address: string;
+    xrp_address: string;
+    xrp_tag: string;
+    custody_source: string;
+    created_at: Date;
+  }>(
+    `INSERT INTO users (
+       uid, email, name, age, experience_level, picture,
+       evm_address, btc_address, sol_address, tron_address, xrp_address, xrp_tag
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+     ON CONFLICT (email) DO UPDATE SET
+       name = COALESCE(NULLIF($3, ''), users.name),
+       age = COALESCE($4, users.age),
+       experience_level = COALESCE($5, users.experience_level),
+       picture = COALESCE($6, users.picture),
+       updated_at = NOW()
+     RETURNING *`,
+    [
+      uid,
+      email,
+      cleanName,
+      params.age ?? null,
+      expLevel,
+      params.picture ?? null,
+      depositAddresses.evm,
+      depositAddresses.btc,
+      depositAddresses.sol,
+      depositAddresses.tron,
+      depositAddresses.xrp,
+      depositAddresses.xrpTag,
+    ]
+  );
+
+  let row = res.rows[0];
+  if (row.custody_source !== "turnkey-mpc" && isTurnkeyConfigured()) {
+    try {
+      const mpc = await provisionTurnkeyDepositAddresses(row.hd_index);
+      const updated = await pool.query<typeof row>(
+        `UPDATE users
+         SET evm_address = COALESCE(NULLIF($1, ''), evm_address),
+             btc_address = COALESCE(NULLIF($2, ''), btc_address),
+             sol_address = COALESCE(NULLIF($3, ''), sol_address),
+             tron_address = COALESCE(NULLIF($4, ''), tron_address),
+             xrp_address = COALESCE(NULLIF($5, ''), xrp_address),
+             custody_source = 'turnkey-mpc',
+             turnkey_wallet_id = $6,
+             updated_at = NOW()
+         WHERE uid = $7
+         RETURNING *`,
+        [mpc.evm, mpc.btc, mpc.sol, mpc.tron, mpc.xrp, mpc.walletId, row.uid]
+      );
+      if (updated.rows[0]) row = updated.rows[0];
+    } catch {
+      // Keep deterministic dev addresses if Turnkey MPC call fails temporarily
+    }
+  }
+
+  if (isAlchemyAutoWatchConfigured() && row.evm_address) {
+    void registerAddressesWithAlchemy([row.evm_address]);
+  }
+
+  return {
+    uid: row.uid,
+    email: row.email,
+    name: row.name,
+    age: row.age ?? undefined,
+    experienceLevel: row.experience_level as ExperienceLevel,
+    picture: row.picture ?? undefined,
+    depositAddress: row.evm_address as `0x${string}`,
+    depositAddresses: {
+      evm: row.evm_address as `0x${string}`,
+      btc: row.btc_address,
+      sol: row.sol_address,
+      tron: row.tron_address,
+      xrp: row.xrp_address,
+      xrpTag: row.xrp_tag,
+    },
+    signedInAt: new Date(row.created_at).getTime(),
+  };
+}
+
+export async function getUserSnapshotByUid(uid: string): Promise<{
+  user: DbUserProfile | null;
+  balances: Record<string, number>;
+  trades: TradeRecord[];
+  limitOrders: LimitOrder[];
+}> {
+  await ensureSchema();
+  const pool = getPool();
+
+  const userRes = await pool.query<{
+    uid: string;
+    email: string;
+    name: string;
+    age: number | null;
+    experience_level: string;
+    picture: string | null;
+    evm_address: string;
+    btc_address: string;
+    sol_address: string;
+    tron_address: string;
+    xrp_address: string;
+    xrp_tag: string;
+    created_at: Date;
+  }>(`SELECT * FROM users WHERE uid = $1`, [uid]);
+
+  if (userRes.rows.length === 0) {
+    return { user: null, balances: {}, trades: [], limitOrders: [] };
+  }
+
+  const row = userRes.rows[0];
+  const [balRes, tradeRes, orderRes] = await Promise.all([
+    pool.query<{ symbol: string; balance: string }>(
+      `SELECT symbol, balance FROM spot_balances WHERE uid = $1 AND balance > 0`,
+      [uid]
+    ),
+    pool.query<{
+      id: string;
+      side: "BUY" | "SELL" | "SWAP";
+      sell_symbol: string;
+      sell_amount: string;
+      buy_symbol: string;
+      buy_amount: string;
+      price_usd: string;
+      fee_usd: string;
+      chain_name: string;
+      status: "confirmed" | "pending" | "failed";
+      created_at: Date;
+    }>(`SELECT * FROM trades WHERE uid = $1 ORDER BY created_at DESC LIMIT 50`, [uid]),
+    pool.query<{
+      id: string;
+      coin_id: string;
+      symbol: string;
+      side: "BUY" | "SELL";
+      limit_price_usd: string;
+      amount_usdt: string;
+      token_amount: string;
+      status: "open" | "filled" | "cancelled";
+      created_at: Date;
+    }>(`SELECT * FROM limit_orders WHERE uid = $1 ORDER BY created_at DESC LIMIT 50`, [uid]),
+  ]);
+
+  const balances: Record<string, number> = {};
+  for (const b of balRes.rows) {
+    balances[b.symbol] = Number(Number(b.balance).toFixed(8));
+  }
+
+  return {
+    user: {
+      uid: row.uid,
+      email: row.email,
+      name: row.name,
+      age: row.age ?? undefined,
+      experienceLevel: row.experience_level as ExperienceLevel,
+      picture: row.picture ?? undefined,
+      depositAddress: row.evm_address as `0x${string}`,
+      depositAddresses: {
+        evm: row.evm_address as `0x${string}`,
+        btc: row.btc_address,
+        sol: row.sol_address,
+        tron: row.tron_address,
+        xrp: row.xrp_address,
+        xrpTag: row.xrp_tag,
+      },
+      signedInAt: new Date(row.created_at).getTime(),
+    },
+    balances,
+    trades: tradeRes.rows.map((t) => ({
+      id: t.id,
+      timestamp: new Date(t.created_at).getTime(),
+      side: t.side,
+      sellSymbol: t.sell_symbol,
+      sellAmount: Number(t.sell_amount),
+      buySymbol: t.buy_symbol,
+      buyAmount: Number(t.buy_amount),
+      priceUsd: Number(t.price_usd),
+      feeUsd: Number(t.fee_usd),
+      mode: "sandbox",
+      chainName: t.chain_name,
+      status: t.status,
+    })),
+    limitOrders: orderRes.rows.map((o) => ({
+      id: o.id,
+      createdAt: new Date(o.created_at).getTime(),
+      coinId: o.coin_id,
+      symbol: o.symbol,
+      side: o.side,
+      limitPriceUsd: Number(o.limit_price_usd),
+      amountUsdt: Number(o.amount_usdt),
+      tokenAmount: Number(o.token_amount),
+      status: o.status,
+    })),
+  };
+}
+
+export async function executeAtomicSpotTrade(params: {
+  uid: string;
+  side: "BUY" | "SELL" | "SWAP";
+  sellSymbol: string;
+  sellAmount: number;
+  buySymbol: string;
+  buyAmount: number;
+  priceUsd: number;
+  feeUsd?: number;
+  chainName?: string;
+}): Promise<{ record: TradeRecord; balances: Record<string, number> }> {
+  const sellKey = params.sellSymbol.toUpperCase();
+  const buyKey = params.buySymbol.toUpperCase();
+  if (!Number.isFinite(params.sellAmount) || params.sellAmount <= 0) {
+    throw new Error("Enter a valid positive amount.");
+  }
+  if (!Number.isFinite(params.buyAmount) || params.buyAmount <= 0) {
+    throw new Error("Invalid output amount.");
+  }
+
+  const tradeId = `tr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  // Server-enforced 0.01% fee collected into BITDECK_TREASURY
+  const computedFeeUsd =
+    params.feeUsd && params.feeUsd >= 0
+      ? params.feeUsd
+      : Number((params.sellAmount * params.priceUsd * BITDECK_SPOT_FEE_RATE).toFixed(6));
+
+  const feeSymbol = sellKey === "USDT" || params.side === "BUY" ? "USDT" : buyKey === "USDT" ? "USDT" : sellKey;
+  const feeInFeeSymbol =
+    feeSymbol === "USDT"
+      ? computedFeeUsd
+      : Number((params.sellAmount * BITDECK_SPOT_FEE_RATE).toFixed(8));
+
+  return withTransaction(async (client) => {
+    await applyBalanceDelta(client, {
+      uid: params.uid,
+      symbol: sellKey,
+      delta: -params.sellAmount,
+      entryType: `TRADE_${params.side}_SELL`,
+      referenceId: tradeId,
+    });
+
+    await applyBalanceDelta(client, {
+      uid: params.uid,
+      symbol: buyKey,
+      delta: params.buyAmount,
+      entryType: `TRADE_${params.side}_BUY`,
+      referenceId: tradeId,
+    });
+
+    if (feeInFeeSymbol > 0) {
+      await applyBalanceDelta(client, {
+        uid: FEE_TREASURY_UID,
+        symbol: feeSymbol,
+        delta: feeInFeeSymbol,
+        entryType: "FEE_TREASURY",
+        referenceId: tradeId,
+        note: `0.01% spot fee from uid ${params.uid}`,
+      });
+    }
+
+    await client.query(
+      `INSERT INTO trades (
+         id, uid, side, sell_symbol, sell_amount, buy_symbol, buy_amount,
+         price_usd, fee_usd, fee_symbol, fee_amount, chain_name, status
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'confirmed')`,
+      [
+        tradeId,
+        params.uid,
+        params.side,
+        sellKey,
+        params.sellAmount,
+        buyKey,
+        params.buyAmount,
+        params.priceUsd,
+        computedFeeUsd,
+        feeSymbol,
+        feeInFeeSymbol,
+        params.chainName || "Bitrate Spot",
+      ]
+    );
+
+    const balRes = await client.query<{ symbol: string; balance: string }>(
+      `SELECT symbol, balance FROM spot_balances WHERE uid = $1 AND balance > 0`,
+      [params.uid]
+    );
+    const balances: Record<string, number> = {};
+    for (const r of balRes.rows) {
+      balances[r.symbol] = Number(Number(r.balance).toFixed(8));
+    }
+
+    return {
+      record: {
+        id: tradeId,
+        timestamp: Date.now(),
+        side: params.side,
+        sellSymbol: sellKey,
+        sellAmount: params.sellAmount,
+        buySymbol: buyKey,
+        buyAmount: params.buyAmount,
+        priceUsd: params.priceUsd,
+        feeUsd: computedFeeUsd,
+        mode: "sandbox",
+        chainName: params.chainName || "Bitrate Spot",
+        status: "confirmed",
+      },
+      balances,
+    };
+  });
+}
+
+export async function placeAtomicLimitOrder(params: {
+  uid: string;
+  coinId: string;
+  symbol: string;
+  side: "BUY" | "SELL";
+  limitPriceUsd: number;
+  amountUsdt: number;
+  tokenAmount: number;
+}): Promise<{ order: LimitOrder; balances: Record<string, number> }> {
+  const sym = params.symbol.toUpperCase();
+  const orderId = `lim_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
+  return withTransaction(async (client) => {
+    const lockSym = params.side === "BUY" ? "USDT" : sym;
+    const lockAmt = params.side === "BUY" ? params.amountUsdt : params.tokenAmount;
+
+    await applyBalanceDelta(client, {
+      uid: params.uid,
+      symbol: lockSym,
+      delta: -lockAmt,
+      entryType: "LIMIT_LOCK",
+      referenceId: orderId,
+    });
+
+    await client.query(
+      `INSERT INTO limit_orders (
+         id, uid, coin_id, symbol, side, limit_price_usd, amount_usdt, token_amount, status
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'open')`,
+      [
+        orderId,
+        params.uid,
+        params.coinId,
+        sym,
+        params.side,
+        params.limitPriceUsd,
+        params.amountUsdt,
+        params.tokenAmount,
+      ]
+    );
+
+    const balRes = await client.query<{ symbol: string; balance: string }>(
+      `SELECT symbol, balance FROM spot_balances WHERE uid = $1 AND balance > 0`,
+      [params.uid]
+    );
+    const balances: Record<string, number> = {};
+    for (const r of balRes.rows) balances[r.symbol] = Number(Number(r.balance).toFixed(8));
+
+    return {
+      order: {
+        id: orderId,
+        createdAt: Date.now(),
+        coinId: params.coinId,
+        symbol: sym,
+        side: params.side,
+        limitPriceUsd: params.limitPriceUsd,
+        amountUsdt: params.amountUsdt,
+        tokenAmount: params.tokenAmount,
+        status: "open",
+      },
+      balances,
+    };
+  });
+}
+
+export async function cancelAtomicLimitOrder(uid: string, orderId: string): Promise<Record<string, number>> {
+  return withTransaction(async (client) => {
+    const orderRes = await client.query<{
+      id: string;
+      symbol: string;
+      side: "BUY" | "SELL";
+      amount_usdt: string;
+      token_amount: string;
+      status: string;
+    }>(`SELECT * FROM limit_orders WHERE id = $1 AND uid = $2 FOR UPDATE`, [orderId, uid]);
+
+    const ord = orderRes.rows[0];
+    if (!ord || ord.status !== "open") {
+      throw new Error("Open limit order not found.");
+    }
+
+    const unlockSym = ord.side === "BUY" ? "USDT" : ord.symbol;
+    const unlockAmt = ord.side === "BUY" ? Number(ord.amount_usdt) : Number(ord.token_amount);
+
+    await applyBalanceDelta(client, {
+      uid,
+      symbol: unlockSym,
+      delta: unlockAmt,
+      entryType: "LIMIT_UNLOCK",
+      referenceId: orderId,
+    });
+
+    await client.query(
+      `UPDATE limit_orders SET status = 'cancelled', updated_at = NOW() WHERE id = $1`,
+      [orderId]
+    );
+
+    const balRes = await client.query<{ symbol: string; balance: string }>(
+      `SELECT symbol, balance FROM spot_balances WHERE uid = $1 AND balance > 0`,
+      [uid]
+    );
+    const balances: Record<string, number> = {};
+    for (const r of balRes.rows) balances[r.symbol] = Number(Number(r.balance).toFixed(8));
+    return balances;
+  });
+}
+
+/**
+ * Records a verified blockchain deposit ($5+ minimum) and queues sweep to Hot MPC / 2-of-3 Safe Cold Vault.
+ */
+export async function recordVerifiedDeposit(params: {
+  txHash: string;
+  networkId: string;
+  depositAddress: string;
+  symbol: string;
+  amount: number;
+  usdValue: number;
+  confirmations: number;
+  xrpTag?: string;
+}): Promise<{ credited: boolean; uid?: string; reason?: string }> {
+  const minUsd = getChainMode() === "testnet" ? 0.01 : MIN_DEPOSIT_USD;
+  if (params.usdValue < minUsd) {
+    return {
+      credited: false,
+      reason: `Deposit ($${params.usdValue.toFixed(2)}) is below the $${minUsd} anti-dust minimum.`,
+    };
+  }
+
+  return withTransaction(async (client) => {
+    const addrLower = params.depositAddress.trim();
+    const userRes = params.xrpTag
+      ? await client.query<{ uid: string }>(
+          `SELECT uid FROM users WHERE xrp_address = $1 AND xrp_tag = $2 LIMIT 1`,
+          [addrLower, params.xrpTag]
+        )
+      : await client.query<{ uid: string }>(
+          `SELECT uid FROM users WHERE LOWER(evm_address) = LOWER($1) OR btc_address = $1 OR sol_address = $1 OR tron_address = $1 LIMIT 1`,
+          [addrLower]
+        );
+
+    const uid = userRes.rows[0]?.uid;
+    if (!uid) {
+      return { credited: false, reason: "Deposit address not mapped to any Bitrate user." };
+    }
+
+    const dup = await client.query(
+      `INSERT INTO deposits (
+         uid, tx_hash, network_id, symbol, amount, usd_value, deposit_address, confirmations, sweep_status, status
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'confirmed')
+       ON CONFLICT (tx_hash, network_id) DO NOTHING
+       RETURNING id`,
+      [
+        uid,
+        params.txHash,
+        params.networkId,
+        params.symbol.toUpperCase(),
+        params.amount,
+        params.usdValue,
+        addrLower,
+        params.confirmations,
+        params.usdValue >= 500 ? "pending_cold_safe_sweep" : "pending_hot_mpc_sweep",
+      ]
+    );
+
+    if (dup.rowCount === 0) {
+      return { credited: false, uid, reason: "Deposit already processed (idempotent replay)." };
+    }
+
+    await applyBalanceDelta(client, {
+      uid,
+      symbol: params.symbol,
+      delta: params.amount,
+      entryType: "DEPOSIT",
+      referenceId: params.txHash,
+      note: `Verified ${params.networkId.toUpperCase()} deposit`,
+    });
+
+    return { credited: true, uid };
+  });
+}
+
+export async function requestAtomicWithdrawal(params: {
+  uid: string;
+  symbol: string;
+  networkId: string;
+  toAddress: string;
+  amount: number;
+  assetPriceUsd?: number;
+}): Promise<{
+  withdrawalId: string;
+  feeAmount: number;
+  feeUsd: number;
+  netSendAmount: number;
+  custodyTier: "hot_mpc" | "cold_safe_review";
+  autoStatus?: "confirmed_onchain" | "queued_for_rebalance" | "cold_safe_review";
+  txHash?: string;
+  statusNote?: string;
+  balances: Record<string, number>;
+}> {
+  const sym = params.symbol.toUpperCase();
+  if (!Number.isFinite(params.amount) || params.amount <= 0) {
+    throw new Error("Enter a valid positive withdrawal amount.");
+  }
+  if (!params.toAddress.trim() || params.toAddress.trim().length < 20) {
+    throw new Error("Enter a valid destination blockchain address.");
+  }
+
+  const feeInfo = computeFixedWithdrawFee({
+    symbol: sym,
+    networkId: params.networkId,
+    assetPriceUsd: params.assetPriceUsd,
+  });
+
+  if (params.amount < feeInfo.minWithdrawToken) {
+    throw new Error(
+      `Minimum withdrawal on ${feeInfo.rule.shortName} is $${feeInfo.minWithdrawUsd} (~${feeInfo.minWithdrawToken.toFixed(6)} ${sym}).`
+    );
+  }
+
+  const totalDebit = Number((params.amount + feeInfo.feeToken).toFixed(8));
+  const withdrawalId = `wd_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const approxUsd = params.assetPriceUsd ? params.amount * params.assetPriceUsd : params.amount;
+  const custodyTier: "hot_mpc" | "cold_safe_review" =
+    approxUsd >= 2000 ? "cold_safe_review" : "hot_mpc";
+
+  const wdResult = await withTransaction(async (client) => {
+    await applyBalanceDelta(client, {
+      uid: params.uid,
+      symbol: sym,
+      delta: -totalDebit,
+      entryType: "WITHDRAW_DEBIT",
+      referenceId: withdrawalId,
+      note: `Send ${params.amount} ${sym} + ${feeInfo.feeToken} ${sym} fixed ${feeInfo.rule.shortName} fee`,
+    });
+
+    await applyBalanceDelta(client, {
+      uid: FEE_TREASURY_UID,
+      symbol: sym,
+      delta: feeInfo.feeToken,
+      entryType: "WITHDRAW_FEE",
+      referenceId: withdrawalId,
+      note: `Fixed ${feeInfo.rule.shortName} gas + sweep reserve fee`,
+    });
+
+    await client.query(
+      `INSERT INTO withdrawals (
+         id, uid, symbol, network_id, to_address, amount, fee_amount, fee_usd, total_debited, custody_tier, status
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending_mpc')`,
+      [
+        withdrawalId,
+        params.uid,
+        sym,
+        params.networkId,
+        params.toAddress.trim(),
+        params.amount,
+        feeInfo.feeToken,
+        feeInfo.feeUsd,
+        totalDebit,
+        custodyTier,
+      ]
+    );
+
+    const balRes = await client.query<{ symbol: string; balance: string }>(
+      `SELECT symbol, balance FROM spot_balances WHERE uid = $1 AND balance > 0`,
+      [params.uid]
+    );
+    const balances: Record<string, number> = {};
+    for (const r of balRes.rows) balances[r.symbol] = Number(Number(r.balance).toFixed(8));
+
+    return {
+      withdrawalId,
+      feeAmount: feeInfo.feeToken,
+      feeUsd: feeInfo.feeUsd,
+      netSendAmount: params.amount,
+      custodyTier,
+      balances,
+    };
+  });
+
+  const isEvmNet = ["bep20", "erc20", "base", "arbitrum", "polygon"].includes(params.networkId);
+  if (
+    custodyTier === "hot_mpc" &&
+    isEvmNet &&
+    isTurnkeyHotSignerReady() &&
+    params.toAddress.trim().startsWith("0x")
+  ) {
+    const hotAddress = process.env.TURNKEY_HOT_WALLET_ADDRESS!.trim() as `0x${string}`;
+    const runtime = getEvmRuntimeConfig(params.networkId);
+    const prices = await fetchServerLivePrices([
+      { symbol: runtime.nativeSymbol },
+      { symbol: sym },
+      { symbol: "USDT" },
+      { symbol: "USDC" },
+    ]);
+
+    let balCheck = await getEvmHotWalletTokenBalance({
+      networkId: params.networkId,
+      symbol: sym,
+      address: hotAddress,
+    });
+
+    const pool = getPool();
+    if (balCheck.tokenMapped && balCheck.balance < params.amount) {
+      try {
+        const rebal = await rebalanceHotWalletWithZeroX({
+          networkId: params.networkId,
+          targetSymbol: sym,
+          neededAmount: params.amount,
+          targetPriceUsd: params.assetPriceUsd || prices[sym] || 0,
+          pricesBySymbol: prices,
+          hotAddress,
+        });
+        if (rebal.rebalanced && rebal.txHash) {
+          await pool.query(
+            `INSERT INTO custody_gas_logs (action_type, network_id, tx_hash, gas_paid_native, gas_paid_usd, reference_id)
+             VALUES ('dex_rebalance', $1, $2, $3, $4, $5)`,
+            [
+              params.networkId,
+              rebal.txHash,
+              rebal.gasPaidNative ?? 0,
+              rebal.gasPaidUsd ?? 0,
+              `${withdrawalId}_${rebal.soldSymbol}_to_${sym}`,
+            ]
+          );
+          balCheck = await getEvmHotWalletTokenBalance({
+            networkId: params.networkId,
+            symbol: sym,
+            address: hotAddress,
+          });
+        }
+      } catch {
+        // Fall through cleanly to pending_mpc queue so user funds are never lost
+      }
+    }
+
+    if (!balCheck.tokenMapped || balCheck.balance < params.amount) {
+      return {
+        ...wdResult,
+        autoStatus: "queued_for_rebalance",
+        statusNote: `Hot MPC currently holds ${balCheck.balance.toFixed(6)} ${sym} on ${runtime.chain.name}. Queued safely for admin/DEX liquidity rebalance.`,
+      };
+    }
+
+    try {
+      const txOut = await executeTurnkeyEvmTransfer({
+        fromAddress: hotAddress,
+        toAddress: params.toAddress.trim() as `0x${string}`,
+        networkId: params.networkId,
+        symbol: sym,
+        amount: params.amount,
+        nativePriceUsd: prices[runtime.nativeSymbol] ?? 0,
+      });
+
+      const netMargin = Number((feeInfo.feeUsd - txOut.gasPaidUsd).toFixed(8));
+      await pool.query(
+        `UPDATE withdrawals
+         SET status = 'confirmed', tx_hash = $1, gas_paid_usd = $2, net_gas_profit_usd = $3
+         WHERE id = $4`,
+        [txOut.txHash, txOut.gasPaidUsd, netMargin, withdrawalId]
+      );
+      await pool.query(
+        `INSERT INTO custody_gas_logs (action_type, network_id, tx_hash, gas_paid_native, gas_paid_usd, reference_id)
+         VALUES ('hot_withdrawal', $1, $2, $3, $4, $5)`,
+        [params.networkId, txOut.txHash, txOut.gasPaidNative, txOut.gasPaidUsd, withdrawalId]
+      );
+
+      return {
+        ...wdResult,
+        autoStatus: "confirmed_onchain",
+        txHash: txOut.txHash,
+      };
+    } catch (err) {
+      await updateWithdrawalStatus({ withdrawalId, status: "failed" });
+      throw new Error(
+        `On-chain MPC payout failed and was refunded: ${err instanceof Error ? err.message : "RPC error"}`
+      );
+    }
+  }
+
+  return {
+    ...wdResult,
+    autoStatus: custodyTier === "cold_safe_review" ? "cold_safe_review" : "queued_for_rebalance",
+  };
+}
+
+export async function listOpenLimitOrdersForMatch(uid?: string): Promise<
+  Array<{ id: string; uid: string; coinId: string; symbol: string; side: "BUY" | "SELL"; limitPriceUsd: number }>
+> {
+  await ensureSchema();
+  const pool = getPool();
+  const res = uid
+    ? await pool.query<{
+        id: string;
+        uid: string;
+        coin_id: string;
+        symbol: string;
+        side: "BUY" | "SELL";
+        limit_price_usd: string;
+      }>(
+        `SELECT id, uid, coin_id, symbol, side, limit_price_usd
+         FROM limit_orders
+         WHERE status = 'open' AND uid = $1
+         ORDER BY created_at ASC
+         LIMIT 50`,
+        [uid]
+      )
+    : await pool.query<{
+        id: string;
+        uid: string;
+        coin_id: string;
+        symbol: string;
+        side: "BUY" | "SELL";
+        limit_price_usd: string;
+      }>(
+        `SELECT id, uid, coin_id, symbol, side, limit_price_usd
+         FROM limit_orders
+         WHERE status = 'open'
+         ORDER BY created_at ASC
+         LIMIT 100`
+      );
+
+  return res.rows.map((r) => ({
+    id: r.id,
+    uid: r.uid,
+    coinId: r.coin_id,
+    symbol: r.symbol,
+    side: r.side,
+    limitPriceUsd: Number(r.limit_price_usd),
+  }));
+}
+
+export async function matchOpenLimitOrders(params: {
+  uid?: string;
+  livePricesBySymbol: Record<string, number>;
+}): Promise<{ filledOrders: LimitOrder[]; tradesCreated: TradeRecord[] }> {
+  const candidates = await listOpenLimitOrdersForMatch(params.uid);
+  const filledOrders: LimitOrder[] = [];
+  const tradesCreated: TradeRecord[] = [];
+
+  for (const cand of candidates) {
+    const marketPrice = params.livePricesBySymbol[cand.symbol.toUpperCase()];
+    if (!marketPrice || !Number.isFinite(marketPrice) || marketPrice <= 0) continue;
+
+    const shouldFill =
+      cand.side === "BUY" ? marketPrice <= cand.limitPriceUsd : marketPrice >= cand.limitPriceUsd;
+    if (!shouldFill) continue;
+
+    const filled = await withTransaction(async (client) => {
+      const ordRes = await client.query<{
+        id: string;
+        uid: string;
+        coin_id: string;
+        symbol: string;
+        side: "BUY" | "SELL";
+        limit_price_usd: string;
+        amount_usdt: string;
+        token_amount: string;
+        status: string;
+        created_at: Date;
+      }>(`SELECT * FROM limit_orders WHERE id = $1 AND status = 'open' FOR UPDATE`, [cand.id]);
+
+      const ord = ordRes.rows[0];
+      if (!ord) return null;
+
+      const limitPrice = Number(ord.limit_price_usd);
+      const execPrice =
+        ord.side === "BUY" ? Math.min(limitPrice, marketPrice) : Math.max(limitPrice, marketPrice);
+      const tradeId = `tr_lim_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
+      let sellSymbol: string;
+      let sellAmount: number;
+      let buySymbol: string;
+      let buyAmount: number;
+      let feeUsd: number;
+
+      if (ord.side === "BUY") {
+        // Locked USDT was already deducted on placeAtomicLimitOrder
+        const lockedUsdt = Number(ord.amount_usdt);
+        feeUsd = Number((lockedUsdt * BITDECK_SPOT_FEE_RATE).toFixed(6));
+        const netUsdt = Math.max(0, lockedUsdt - feeUsd);
+        buyAmount = Number((netUsdt / execPrice).toFixed(8));
+        sellSymbol = "USDT";
+        sellAmount = lockedUsdt;
+        buySymbol = ord.symbol;
+
+        await applyBalanceDelta(client, {
+          uid: ord.uid,
+          symbol: buySymbol,
+          delta: buyAmount,
+          entryType: "TRADE_BUY",
+          referenceId: tradeId,
+          note: `Limit Buy fill @ $${execPrice.toFixed(4)}`,
+        });
+      } else {
+        // Locked tokens were already deducted on placeAtomicLimitOrder
+        const lockedToken = Number(ord.token_amount);
+        const grossUsdt = lockedToken * execPrice;
+        feeUsd = Number((grossUsdt * BITDECK_SPOT_FEE_RATE).toFixed(6));
+        const netUsdt = Number(Math.max(0, grossUsdt - feeUsd).toFixed(8));
+        sellSymbol = ord.symbol;
+        sellAmount = lockedToken;
+        buySymbol = "USDT";
+        buyAmount = netUsdt;
+
+        await applyBalanceDelta(client, {
+          uid: ord.uid,
+          symbol: "USDT",
+          delta: buyAmount,
+          entryType: "TRADE_SELL",
+          referenceId: tradeId,
+          note: `Limit Sell fill @ $${execPrice.toFixed(4)}`,
+        });
+      }
+
+      if (feeUsd > 0) {
+        await applyBalanceDelta(client, {
+          uid: FEE_TREASURY_UID,
+          symbol: "USDT",
+          delta: feeUsd,
+          entryType: "FEE_TREASURY",
+          referenceId: tradeId,
+          note: `0.01% limit fill fee from uid ${ord.uid}`,
+        });
+      }
+
+      await client.query(
+        `UPDATE limit_orders SET status = 'filled', updated_at = NOW() WHERE id = $1`,
+        [ord.id]
+      );
+
+      await client.query(
+        `INSERT INTO trades (
+           id, uid, side, sell_symbol, sell_amount, buy_symbol, buy_amount,
+           price_usd, fee_usd, fee_symbol, fee_amount, chain_name, status
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'USDT', $9, 'Bitrate Limit Engine', 'confirmed')`,
+        [tradeId, ord.uid, ord.side, sellSymbol, sellAmount, buySymbol, buyAmount, execPrice, feeUsd]
+      );
+
+      return {
+        order: {
+          id: ord.id,
+          createdAt: new Date(ord.created_at).getTime(),
+          coinId: ord.coin_id,
+          symbol: ord.symbol,
+          side: ord.side,
+          limitPriceUsd: limitPrice,
+          amountUsdt: Number(ord.amount_usdt),
+          tokenAmount: Number(ord.token_amount),
+          status: "filled" as const,
+        },
+        trade: {
+          id: tradeId,
+          timestamp: Date.now(),
+          side: ord.side,
+          sellSymbol,
+          sellAmount,
+          buySymbol,
+          buyAmount,
+          priceUsd: execPrice,
+          feeUsd,
+          mode: "sandbox" as const,
+          chainName: "Bitrate Limit Engine",
+          status: "confirmed" as const,
+        },
+      };
+    });
+
+    if (filled) {
+      filledOrders.push(filled.order);
+      tradesCreated.push(filled.trade);
+    }
+  }
+
+  return { filledOrders, tradesCreated };
+}
+
+export async function markDepositSwept(params: {
+  depositId: number;
+  sweepStatus: "swept_to_hot" | "swept_to_cold_safe";
+  sweepTxHash?: string;
+}) {
+  await ensureSchema();
+  const pool = getPool();
+  await pool.query(
+    `UPDATE deposits SET sweep_status = $1, sweep_tx_hash = COALESCE($2, sweep_tx_hash) WHERE id = $3`,
+    [params.sweepStatus, params.sweepTxHash?.trim() || null, params.depositId]
+  );
+}
+
+export async function updateWithdrawalStatus(params: {
+  withdrawalId: string;
+  status: "broadcasted" | "confirmed" | "failed";
+  txHash?: string;
+}) {
+  return withTransaction(async (client) => {
+    const res = await client.query<{
+      id: string;
+      uid: string;
+      symbol: string;
+      total_debited: string;
+      fee_amount: string;
+      status: string;
+    }>(`SELECT * FROM withdrawals WHERE id = $1 FOR UPDATE`, [params.withdrawalId]);
+
+    const wd = res.rows[0];
+    if (!wd) throw new Error("Withdrawal record not found.");
+    if (wd.status === "failed" || wd.status === "confirmed") {
+      throw new Error(`Withdrawal is already ${wd.status}.`);
+    }
+
+    if (params.status === "failed") {
+      await applyBalanceDelta(client, {
+        uid: wd.uid,
+        symbol: wd.symbol,
+        delta: Number(wd.total_debited),
+        entryType: "WITHDRAW_REFUND",
+        referenceId: wd.id,
+        note: "Refund failed withdrawal",
+      });
+      await applyBalanceDelta(client, {
+        uid: FEE_TREASURY_UID,
+        symbol: wd.symbol,
+        delta: -Number(wd.fee_amount),
+        entryType: "WITHDRAW_FEE_REVERSAL",
+        referenceId: wd.id,
+      });
+    }
+
+    await client.query(
+      `UPDATE withdrawals SET status = $1, tx_hash = COALESCE($2, tx_hash) WHERE id = $3`,
+      [params.status, params.txHash?.trim() || null, wd.id]
+    );
+  });
+}
+
+export async function autoSweepPendingDeposits(): Promise<{
+  sweptCount: number;
+  skippedReason?: string;
+}> {
+  if (!isTurnkeyHotSignerReady()) {
+    return {
+      sweptCount: 0,
+      skippedReason: "Turnkey MPC credentials / TURNKEY_HOT_WALLET_ADDRESS not configured yet.",
+    };
+  }
+  await ensureSchema();
+  const pool = getPool();
+  const pendingRes = await pool.query<{
+    id: number;
+    network_id: string;
+    symbol: string;
+    amount: string;
+    deposit_address: string;
+    sweep_status: string;
+  }>(
+    `SELECT id, network_id, symbol, amount, deposit_address, sweep_status
+     FROM deposits
+     WHERE sweep_status LIKE 'pending_%' AND network_id IN ('bep20','erc20','base','arbitrum','polygon')
+     ORDER BY created_at ASC
+     LIMIT 10`
+  );
+
+  let sweptCount = 0;
+  let lastError: string | undefined;
+  const coldSafe = process.env.NEXT_PUBLIC_FEE_RECIPIENT?.trim();
+  const hotVault = process.env.TURNKEY_HOT_WALLET_ADDRESS!.trim();
+
+  for (const dep of pendingRes.rows) {
+    const dest =
+      dep.sweep_status === "pending_cold_safe_sweep" &&
+      coldSafe &&
+      coldSafe !== "0x0000000000000000000000000000000000000000"
+        ? (coldSafe as `0x${string}`)
+        : (hotVault as `0x${string}`);
+    const nextStatus =
+      dest.toLowerCase() === coldSafe?.toLowerCase() ? "swept_to_cold_safe" : "swept_to_hot";
+
+    try {
+      const runtime = getEvmRuntimeConfig(dep.network_id);
+      const nativePrices = await fetchServerLivePrices([{ symbol: runtime.nativeSymbol }]);
+      const txOut = await executeTurnkeyEvmTransfer({
+        fromAddress: dep.deposit_address as `0x${string}`,
+        toAddress: dest,
+        networkId: dep.network_id,
+        symbol: dep.symbol,
+        amount: Number(dep.amount),
+        nativePriceUsd: nativePrices[runtime.nativeSymbol] ?? 0,
+        sweepMaxNative: dep.symbol.toUpperCase() === runtime.nativeSymbol,
+      });
+
+      await pool.query(
+        `UPDATE deposits
+         SET sweep_status = $1, sweep_tx_hash = $2, sweep_gas_paid_usd = $3, custody_destination = $4
+         WHERE id = $5`,
+        [nextStatus, txOut.txHash, txOut.gasPaidUsd, dest, dep.id]
+      );
+      await pool.query(
+        `INSERT INTO custody_gas_logs (action_type, network_id, tx_hash, gas_paid_native, gas_paid_usd, reference_id)
+         VALUES ('deposit_sweep', $1, $2, $3, $4, $5)`,
+        [dep.network_id, txOut.txHash, txOut.gasPaidNative, txOut.gasPaidUsd, `dep_${dep.id}`]
+      );
+      sweptCount++;
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : "Sweep transaction failed";
+    }
+  }
+
+  return {
+    sweptCount,
+    skippedReason: sweptCount === 0 && lastError ? lastError : undefined,
+  };
+}
+
+export async function syncAllUserAddressesToAlchemy(): Promise<{
+  ok: boolean;
+  addedCount: number;
+  error?: string;
+}> {
+  await ensureSchema();
+  const pool = getPool();
+  const usersRes = await pool.query<{ evm_address: string }>(`SELECT evm_address FROM users`);
+  return registerAddressesWithAlchemy(usersRes.rows.map((u) => u.evm_address));
+}
+
+export async function sweepTreasuryProfit(params: {
+  symbol: string;
+  networkId?: string;
+}): Promise<{ txHash: string; amount: number; symbol: string; destination: string }> {
+  const profitWallet = getOwnerProfitWallet();
+  if (!profitWallet) {
+    throw new Error(
+      "OWNER_PROFIT_WALLET_ADDRESS is not set in .env.local. Add your personal 0x Profit Wallet first."
+    );
+  }
+  if (!isTurnkeyHotSignerReady()) {
+    throw new Error("Turnkey Hot MPC signer is not configured.");
+  }
+
+  await ensureSchema();
+  const pool = getPool();
+  const sym = params.symbol.trim().toUpperCase();
+  const networkId = params.networkId?.trim().toLowerCase() || "erc20";
+
+  const balRes = await pool.query<{ balance: string }>(
+    `SELECT balance FROM spot_balances WHERE uid = $1 AND symbol = $2`,
+    [FEE_TREASURY_UID, sym]
+  );
+  const amount = Number(Number(balRes.rows[0]?.balance ?? "0").toFixed(8));
+  if (amount <= 0) {
+    throw new Error(`No ${sym} profit available inside BITRATE_TREASURY.`);
+  }
+
+  const hotAddress = process.env.TURNKEY_HOT_WALLET_ADDRESS!.trim() as `0x${string}`;
+  const runtime = getEvmRuntimeConfig(networkId);
+  const prices = await fetchServerLivePrices([
+    { symbol: runtime.nativeSymbol },
+    { symbol: sym },
+    { symbol: "USDT" },
+    { symbol: "USDC" },
+  ]);
+
+  let onChain = await getEvmHotWalletTokenBalance({
+    networkId,
+    symbol: sym,
+    address: hotAddress,
+  });
+
+  if (onChain.tokenMapped && onChain.balance < amount) {
+    const rebal = await rebalanceHotWalletWithZeroX({
+      networkId,
+      targetSymbol: sym,
+      neededAmount: amount,
+      targetPriceUsd: prices[sym] ?? (["USDT", "USDC"].includes(sym) ? 1 : 0),
+      pricesBySymbol: prices,
+      hotAddress,
+    });
+    if (rebal.rebalanced && rebal.txHash) {
+      await pool.query(
+        `INSERT INTO custody_gas_logs (action_type, network_id, tx_hash, gas_paid_native, gas_paid_usd, reference_id)
+         VALUES ('dex_rebalance', $1, $2, $3, $4, $5)`,
+        [
+          networkId,
+          rebal.txHash,
+          rebal.gasPaidNative ?? 0,
+          rebal.gasPaidUsd ?? 0,
+          `profit_${sym}`,
+        ]
+      );
+      onChain = await getEvmHotWalletTokenBalance({
+        networkId,
+        symbol: sym,
+        address: hotAddress,
+      });
+    }
+  }
+
+  if (!onChain.tokenMapped || onChain.balance < amount) {
+    throw new Error(
+      `Hot MPC on ${runtime.chain.name} holds ${onChain.balance.toFixed(6)} ${sym} (needs ${amount} ${sym}). Switch to Mainnet with ZEROX_API_KEY for auto-rebalance or sweep native ${runtime.nativeSymbol}.`
+    );
+  }
+
+  const txOut = await executeTurnkeyEvmTransfer({
+    fromAddress: hotAddress,
+    toAddress: profitWallet,
+    networkId,
+    symbol: sym,
+    amount,
+    nativePriceUsd: prices[runtime.nativeSymbol] ?? 0,
+  });
+
+  const sweepRef = `profit_${Date.now().toString(36)}_${sym}`;
+  await withTransaction(async (client) => {
+    await applyBalanceDelta(client, {
+      uid: FEE_TREASURY_UID,
+      symbol: sym,
+      delta: -amount,
+      entryType: "TREASURY_PROFIT_SWEEP",
+      referenceId: sweepRef,
+      note: `Swept ${amount} ${sym} profit to ${profitWallet}`,
+    });
+    await client.query(
+      `INSERT INTO custody_gas_logs (action_type, network_id, tx_hash, gas_paid_native, gas_paid_usd, reference_id)
+       VALUES ('profit_sweep', $1, $2, $3, $4, $5)`,
+      [networkId, txOut.txHash, txOut.gasPaidNative, txOut.gasPaidUsd, sweepRef]
+    );
+  });
+
+  return {
+    txHash: txOut.txHash,
+    amount,
+    symbol: sym,
+    destination: profitWallet,
+  };
+}
+
+export async function getAdminTreasurySummary() {
+  await ensureSchema();
+  const pool = getPool();
+  const [
+    treasuryBal,
+    userLiabilities,
+    statsRes,
+    depositsRes,
+    withdrawalsRes,
+    tradesRes,
+    gasLogsRes,
+  ] = await Promise.all([
+    pool.query<{ symbol: string; balance: string }>(
+      `SELECT symbol, balance FROM spot_balances WHERE uid = $1`,
+      [FEE_TREASURY_UID]
+    ),
+    pool.query<{ symbol: string; total_balance: string }>(
+      `SELECT symbol, SUM(balance) AS total_balance FROM spot_balances WHERE uid <> $1 GROUP BY symbol`,
+      [FEE_TREASURY_UID]
+    ),
+    pool.query<{
+      users_count: string;
+      trades_count: string;
+      open_limits: string;
+      filled_limits: string;
+      pending_sweeps: string;
+      pending_withdrawals: string;
+      total_fee_usd: string;
+      total_wd_fee_usd: string;
+      total_gas_paid_usd: string;
+    }>(
+      `SELECT
+         (SELECT COUNT(*) FROM users) AS users_count,
+         (SELECT COUNT(*) FROM trades) AS trades_count,
+         (SELECT COUNT(*) FROM limit_orders WHERE status = 'open') AS open_limits,
+         (SELECT COUNT(*) FROM limit_orders WHERE status = 'filled') AS filled_limits,
+         (SELECT COUNT(*) FROM deposits WHERE sweep_status LIKE 'pending_%') AS pending_sweeps,
+         (SELECT COUNT(*) FROM withdrawals WHERE status = 'pending_mpc') AS pending_withdrawals,
+         COALESCE((SELECT SUM(fee_usd) FROM trades), 0) AS total_fee_usd,
+         COALESCE((SELECT SUM(fee_usd) FROM withdrawals WHERE status <> 'failed'), 0) AS total_wd_fee_usd,
+         COALESCE((SELECT SUM(gas_paid_usd) FROM custody_gas_logs), 0) AS total_gas_paid_usd`
+    ),
+    pool.query<{
+      id: number;
+      uid: string;
+      tx_hash: string;
+      network_id: string;
+      symbol: string;
+      amount: string;
+      usd_value: string;
+      sweep_status: string;
+      sweep_tx_hash: string | null;
+      sweep_gas_paid_usd: string;
+      created_at: Date;
+    }>(`SELECT * FROM deposits ORDER BY created_at DESC LIMIT 15`),
+    pool.query<{
+      id: string;
+      uid: string;
+      symbol: string;
+      network_id: string;
+      to_address: string;
+      amount: string;
+      fee_amount: string;
+      fee_usd: string;
+      gas_paid_usd: string;
+      custody_tier: string;
+      tx_hash: string | null;
+      status: string;
+      created_at: Date;
+    }>(`SELECT * FROM withdrawals ORDER BY created_at DESC LIMIT 15`),
+    pool.query<{
+      id: string;
+      uid: string;
+      side: string;
+      sell_symbol: string;
+      sell_amount: string;
+      buy_symbol: string;
+      buy_amount: string;
+      price_usd: string;
+      fee_usd: string;
+      chain_name: string;
+      created_at: Date;
+    }>(`SELECT * FROM trades ORDER BY created_at DESC LIMIT 15`),
+    pool.query<{
+      id: number;
+      action_type: string;
+      network_id: string;
+      tx_hash: string | null;
+      gas_paid_native: string;
+      gas_paid_usd: string;
+      reference_id: string;
+      created_at: Date;
+    }>(`SELECT * FROM custody_gas_logs ORDER BY created_at DESC LIMIT 15`),
+  ]);
+
+  const row = statsRes.rows[0];
+  const wdFeeUsd = Number(row?.total_wd_fee_usd ?? "0");
+  const totalGasUsd = Number(row?.total_gas_paid_usd ?? "0");
+  const coldSafeTarget = process.env.NEXT_PUBLIC_FEE_RECIPIENT || null;
+  const ownerProfitWallet = getOwnerProfitWallet();
+  const hotOnChainBalances = isTurnkeyHotSignerReady()
+    ? await getEvmHotWalletSnapshot({ networkId: "erc20" }).catch(() => ({}))
+    : {};
+
+  return {
+    coldSafeTarget,
+    ownerProfitWallet,
+    hotOnChainBalances,
+    custodyStatus: {
+      chainMode: getChainMode(),
+      turnkeyConfigured: isTurnkeyConfigured(),
+      turnkeyHotSignerReady: isTurnkeyHotSignerReady(),
+      hotWalletAddress: process.env.TURNKEY_HOT_WALLET_ADDRESS?.trim() || null,
+      alchemyWebhookConfigured: Boolean(process.env.ALCHEMY_WEBHOOK_SIGNING_KEY?.trim()),
+      alchemyAutoWatchConfigured: isAlchemyAutoWatchConfigured(),
+      coldSafeConfigured:
+        Boolean(coldSafeTarget) && coldSafeTarget !== "0x0000000000000000000000000000000000000000",
+      ownerProfitConfigured: Boolean(ownerProfitWallet),
+      zeroxConfigured: Boolean(process.env.ZEROX_API_KEY?.trim()),
+    },
+    treasuryBalances: Object.fromEntries(treasuryBal.rows.map((r) => [r.symbol, Number(r.balance)])),
+    userLiabilities: Object.fromEntries(
+      userLiabilities.rows.map((r) => [r.symbol, Number(r.total_balance)])
+    ),
+    metrics: {
+      totalUsers: Number(row?.users_count ?? "0"),
+      totalTrades: Number(row?.trades_count ?? "0"),
+      openLimitOrders: Number(row?.open_limits ?? "0"),
+      filledLimitOrders: Number(row?.filled_limits ?? "0"),
+      pendingDepositsSweepCount: Number(row?.pending_sweeps ?? "0"),
+      pendingWithdrawalsCount: Number(row?.pending_withdrawals ?? "0"),
+      cumulativeSpotFeesUsd: Number(row?.total_fee_usd ?? "0"),
+      cumulativeWithdrawFeesUsd: wdFeeUsd,
+      totalGasPaidUsd: totalGasUsd,
+      netGasMarginUsd: Number((wdFeeUsd - totalGasUsd).toFixed(6)),
+    },
+    recentDeposits: depositsRes.rows.map((d) => ({
+      id: d.id,
+      uid: d.uid,
+      txHash: d.tx_hash,
+      networkId: d.network_id,
+      symbol: d.symbol,
+      amount: Number(d.amount),
+      usdValue: Number(d.usd_value),
+      sweepStatus: d.sweep_status,
+      sweepTxHash: d.sweep_tx_hash,
+      sweepGasPaidUsd: Number(d.sweep_gas_paid_usd ?? "0"),
+      createdAt: new Date(d.created_at).getTime(),
+    })),
+    recentWithdrawals: withdrawalsRes.rows.map((w) => ({
+      id: w.id,
+      uid: w.uid,
+      symbol: w.symbol,
+      networkId: w.network_id,
+      toAddress: w.to_address,
+      amount: Number(w.amount),
+      feeAmount: Number(w.fee_amount),
+      feeUsd: Number(w.fee_usd),
+      gasPaidUsd: Number(w.gas_paid_usd ?? "0"),
+      custodyTier: w.custody_tier,
+      txHash: w.tx_hash,
+      status: w.status,
+      createdAt: new Date(w.created_at).getTime(),
+    })),
+    recentTrades: tradesRes.rows.map((t) => ({
+      id: t.id,
+      uid: t.uid,
+      side: t.side,
+      sellSymbol: t.sell_symbol,
+      sellAmount: Number(t.sell_amount),
+      buySymbol: t.buy_symbol,
+      buyAmount: Number(t.buy_amount),
+      priceUsd: Number(t.price_usd),
+      feeUsd: Number(t.fee_usd),
+      chainName: t.chain_name,
+      createdAt: new Date(t.created_at).getTime(),
+    })),
+    recentGasLogs: gasLogsRes.rows.map((g) => ({
+      id: g.id,
+      actionType: g.action_type,
+      networkId: g.network_id,
+      txHash: g.tx_hash,
+      gasPaidNative: Number(g.gas_paid_native),
+      gasPaidUsd: Number(g.gas_paid_usd),
+      referenceId: g.reference_id,
+      createdAt: new Date(g.created_at).getTime(),
+    })),
+  };
+}

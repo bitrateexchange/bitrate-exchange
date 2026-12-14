@@ -1,0 +1,135 @@
+import { NextRequest, NextResponse } from "next/server";
+import { deriveDepositIdentity } from "@/lib/server/addresses";
+import {
+  buildClearSessionCookieHeader,
+  buildSessionCookieHeader,
+  getServerSession,
+  signSessionToken,
+  verifyGoogleCredential,
+} from "@/lib/server/auth";
+import { isDatabaseConfigured } from "@/lib/server/db";
+import { getUserSnapshotByUid, upsertExchangeUser } from "@/lib/server/ledger";
+import type { ExperienceLevel } from "@/lib/types";
+
+export async function GET() {
+  try {
+    if (!isDatabaseConfigured()) {
+      return NextResponse.json({ authenticated: false, persistence: "local-fallback" });
+    }
+
+    const session = await getServerSession();
+    if (!session) {
+      return NextResponse.json({ authenticated: false, persistence: "neon-postgres" });
+    }
+
+    const snapshot = await getUserSnapshotByUid(session.uid);
+    if (!snapshot.user) {
+      return NextResponse.json({ authenticated: false, persistence: "neon-postgres" });
+    }
+
+    return NextResponse.json({
+      authenticated: true,
+      persistence: "neon-postgres",
+      ...snapshot,
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to load session." },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = (await req.json()) as {
+      credential?: string;
+      email?: string;
+      name?: string;
+      age?: number;
+      experienceLevel?: ExperienceLevel;
+      picture?: string;
+    };
+
+    const googleClientConfigured = Boolean(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim());
+    let email = (body.email || "").trim().toLowerCase();
+    let name = (body.name || "").trim();
+    let picture = body.picture;
+
+    if (googleClientConfigured) {
+      if (!body.credential) {
+        return NextResponse.json(
+          { error: "Google OAuth credential is required." },
+          { status: 401 }
+        );
+      }
+      const verified = await verifyGoogleCredential(body.credential);
+      if (!verified) {
+        return NextResponse.json(
+          { error: "Google token verification failed." },
+          { status: 401 }
+        );
+      }
+      email = verified.email;
+      if (!name) name = verified.name;
+      picture = verified.picture;
+    }
+
+    if (!email || !email.includes("@")) {
+      return NextResponse.json({ error: "Valid Google email required." }, { status: 400 });
+    }
+
+    if (isDatabaseConfigured()) {
+      const user = await upsertExchangeUser({
+        email,
+        name,
+        age: body.age,
+        experienceLevel: body.experienceLevel,
+        picture,
+      });
+      const snapshot = await getUserSnapshotByUid(user.uid);
+      const token = signSessionToken({ uid: user.uid, email: user.email });
+      const res = NextResponse.json({
+        authenticated: true,
+        persistence: "neon-postgres",
+        user,
+        balances: snapshot.balances,
+        trades: snapshot.trades,
+        limitOrders: snapshot.limitOrders,
+      });
+      res.cookies.set(buildSessionCookieHeader(token));
+      return res;
+    }
+
+    const { uid, depositAddresses } = deriveDepositIdentity(email);
+    const token = signSessionToken({ uid, email });
+    const res = NextResponse.json({
+      authenticated: true,
+      persistence: "local-fallback",
+      user: {
+        uid,
+        email,
+        name: name || email.split("@")[0],
+        age: body.age,
+        experienceLevel: body.experienceLevel || "beginner",
+        picture,
+        depositAddress: depositAddresses.evm,
+        depositAddresses,
+        signedInAt: Date.now(),
+      },
+    });
+    res.cookies.set(buildSessionCookieHeader(token));
+    return res;
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Authentication failed." },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE() {
+  const res = NextResponse.json({ ok: true });
+  res.cookies.set(buildClearSessionCookieHeader());
+  return res;
+}

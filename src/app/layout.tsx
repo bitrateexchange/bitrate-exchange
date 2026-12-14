@@ -1,0 +1,30 @@
+import type { Metadata } from "next";
+import { LiveFooterTicker } from "@/components/LiveFooterTicker";
+import { Navbar } from "@/components/Navbar";
+import { PreferencesProvider } from "@/components/PreferencesContext";
+import { WalletProvider } from "@/components/WalletContext";
+import { WalletModal } from "@/components/WalletModal";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "Bitrate — Crypto Spot Exchange",
+  description:
+    "Zero-KYC crypto spot exchange with Google instant account creation, real-time markets, Spot Market & Limit Orders, and token address lookup.",
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en" className="dark">
+      <body className="min-h-screen bg-[#0b0e11] pb-9 font-sans text-[#eaecef] antialiased">
+        <PreferencesProvider>
+          <WalletProvider>
+            <Navbar />
+            <main className="mx-auto max-w-[1600px] px-3 py-3 sm:px-4 sm:py-3.5">{children}</main>
+            <LiveFooterTicker />
+            <WalletModal />
+          </WalletProvider>
+        </PreferencesProvider>
+      </body>
+    </html>
+  );
+}
