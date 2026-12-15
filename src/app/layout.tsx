@@ -9,9 +9,18 @@ import { WalletModal } from "@/components/WalletModal";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://www.bitratedex.com"),
   title: "Bitrate — Crypto Spot Exchange",
   description:
     "Zero-KYC crypto spot exchange with Google instant account creation, real-time markets, Spot Market & Limit Orders, and token address lookup.",
+  openGraph: {
+    title: "Bitrate — Crypto Spot Exchange",
+    description:
+      "Trade 680+ pairs with Zero KYC, Google instant onboarding, Spot & Limit Orders, and multi-chain custody.",
+    url: "https://www.bitratedex.com",
+    siteName: "Bitrate",
+    type: "website",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
