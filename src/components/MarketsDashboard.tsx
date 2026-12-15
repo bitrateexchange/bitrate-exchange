@@ -4,9 +4,10 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { RefreshCw, Search, Star } from "lucide-react";
 import { formatCompactNumber, formatPercent } from "@/lib/format";
-import type { GlobalMarketStats, MarketCoin } from "@/lib/types";
+import type { GlobalMarketStats } from "@/lib/types";
 import { useBinanceAllTickers } from "@/lib/useBinanceAllTickers";
 import { useMarketsList } from "@/lib/useMarketsList";
+import { looksLikeTokenAddress, useTokenSearch } from "@/lib/useTokenSearch";
 import { CoinIcon } from "./CoinIcon";
 import { usePreferences } from "./PreferencesContext";
 import { Sparkline } from "./Sparkline";
@@ -30,19 +31,12 @@ const DEFI_IDS = new Set([
 
 const STABLE_SYMBOLS = new Set(["usdt", "usdc", "dai", "fdusd", "usde", "tusd", "pyusd"]);
 
-function looksLikeAddress(q: string): boolean {
-  const s = q.trim();
-  return /^0x[a-fA-F0-9]{12,42}$/.test(s) || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
-}
-
 export function MarketsDashboard() {
   const { formatMoney, formatCompactMoney, favorites, toggleFavorite, isFavorite, t } =
     usePreferences();
   const { coins, loading, refresh } = useMarketsList();
   const [globalStats, setGlobalStats] = useState<GlobalMarketStats | null>(null);
   const [search, setSearch] = useState("");
-  const [dexResults, setDexResults] = useState<MarketCoin[]>([]);
-  const [dexSearching, setDexSearching] = useState(false);
   const [tab, setTab] = useState<FilterTab>("all");
   const [sortBy, setSortBy] = useState<"rank" | "price" | "change24h" | "volume">("rank");
   const [sortAsc, setSortAsc] = useState(true);
@@ -92,45 +86,12 @@ export function MarketsDashboard() {
     });
   }, [coins, liveTickers]);
 
-  // Automatic DexScreener token contract address lookup when pasting an address or searching obscure tokens
-  useEffect(() => {
-    const q = search.trim();
-    if (!q || (!looksLikeAddress(q) && q.length < 3)) {
-      setDexResults([]);
-      return;
-    }
-
-    const localMatches = liveCoins.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q.toLowerCase()) ||
-        c.symbol.toLowerCase().includes(q.toLowerCase()) ||
-        c.contractAddress?.toLowerCase() === q.toLowerCase()
-    );
-
-    if (!looksLikeAddress(q) && localMatches.length > 0) {
-      setDexResults([]);
-      return;
-    }
-
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      setDexSearching(true);
-      try {
-        const res = await fetch(`/api/token-lookup?q=${encodeURIComponent(q)}`);
-        if (res.ok && !cancelled) {
-          const json = (await res.json()) as { tokens: MarketCoin[] };
-          setDexResults(json.tokens ?? []);
-        }
-      } finally {
-        if (!cancelled) setDexSearching(false);
-      }
-    }, 280);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [liveCoins, search]);
+  const { mergedResults, dexSearching } = useTokenSearch({
+    coins: liveCoins,
+    query: search,
+    minLength: 2,
+    debounceMs: 250,
+  });
 
   const hotCoins = useMemo(() => liveCoins.slice(0, 3), [liveCoins]);
   const topGainers = useMemo(
@@ -153,19 +114,17 @@ export function MarketsDashboard() {
   const filteredCoins = useMemo(() => {
     const q = search.trim().toLowerCase();
 
-    if (q && looksLikeAddress(q)) {
-      return dexResults;
+    if (q) {
+      if (looksLikeTokenAddress(q)) return mergedResults;
+      if (tab === "all" || tab === "top100") return mergedResults;
     }
 
-    let baseList = liveCoins;
+    let baseList = q ? mergedResults : liveCoins;
     if (!q && tab === "top100") {
       baseList = liveCoins.slice(0, 100);
     }
 
     let list = baseList.filter((c) => {
-      if (q && !c.name.toLowerCase().includes(q) && !c.symbol.toLowerCase().includes(q)) {
-        return false;
-      }
       if (tab === "favorites") return favorites.includes(c.id);
       if (tab === "gainers") return (c.price_change_percentage_24h ?? 0) > 0;
       if (tab === "losers") return (c.price_change_percentage_24h ?? 0) < 0;
@@ -184,11 +143,8 @@ export function MarketsDashboard() {
       return sortAsc ? diff : -diff;
     });
 
-    if (list.length === 0 && dexResults.length > 0) {
-      return dexResults;
-    }
     return list;
-  }, [dexResults, favorites, liveCoins, search, tab, sortBy, sortAsc]);
+  }, [favorites, liveCoins, mergedResults, search, tab, sortBy, sortAsc]);
 
   const toggleSort = (col: "rank" | "price" | "change24h" | "volume") => {
     if (sortBy === col) {
@@ -319,7 +275,7 @@ export function MarketsDashboard() {
                     </td>
                   </tr>
                 ))
-              ) : dexSearching ? (
+              ) : filteredCoins.length === 0 && dexSearching ? (
                 <tr>
                   <td colSpan={11} className="px-4 py-10 text-center text-xs text-[#848e9c]">
                     Searching on-chain DEX pools for token address...

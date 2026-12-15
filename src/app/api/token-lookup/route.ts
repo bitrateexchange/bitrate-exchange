@@ -54,10 +54,15 @@ export async function GET(req: NextRequest) {
     const data = (await res.json()) as { pairs?: DexScreenerPair[] };
     const pairs = Array.isArray(data.pairs) ? data.pairs : [];
 
+    const isAddr = isContractAddress(query);
     // Deduplicate by baseToken.address + chainId, keeping highest liquidity pair
     const byToken = new Map<string, DexScreenerPair>();
     for (const pair of pairs) {
       if (!pair.baseToken?.address || !pair.priceUsd) continue;
+      // Filter out absurd spam-length tickers unless searched directly by exact contract address
+      if (!isAddr && (pair.baseToken.symbol.trim().length === 0 || pair.baseToken.symbol.trim().length > 16)) {
+        continue;
+      }
       const key = `${pair.chainId}:${pair.baseToken.address.toLowerCase()}`;
       const existing = byToken.get(key);
       if (!existing || (pair.liquidity?.usd ?? 0) > (existing.liquidity?.usd ?? 0)) {

@@ -1,20 +1,16 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Globe, Menu, Moon, Search, Sun, User, Wallet, X } from "lucide-react";
 import { shortenAddress } from "@/lib/format";
 import type { MarketCoin } from "@/lib/types";
 import { useMarketsList } from "@/lib/useMarketsList";
+import { looksLikeTokenAddress, useTokenSearch } from "@/lib/useTokenSearch";
 import { CoinIcon } from "./CoinIcon";
 import { CURRENCIES, LANGUAGES, usePreferences } from "./PreferencesContext";
 import { useWallet } from "./WalletContext";
-
-function looksLikeAddress(q: string): boolean {
-  const s = q.trim();
-  return /^0x[a-fA-F0-9]{12,42}$/.test(s) || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
-}
 
 export function Navbar() {
   const pathname = usePathname();
@@ -22,8 +18,6 @@ export function Navbar() {
   const [quickQuery, setQuickQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
   const { coins: allCoins } = useMarketsList();
-  const [dexHits, setDexHits] = useState<MarketCoin[]>([]);
-  const [searchingDex, setSearchingDex] = useState(false);
 
   // Language & Currency Popover + Mobile Drawer state
   const [localeOpen, setLocaleOpen] = useState(false);
@@ -59,52 +53,17 @@ export function Navbar() {
     { href: "/brt", label: t("brtToken") },
   ];
 
-  useEffect(() => {
-    const q = quickQuery.trim();
-    if (!q || (!looksLikeAddress(q) && q.length < 2)) {
-      setDexHits([]);
-      setSearchingDex(false);
-      return;
-    }
-    const localHits = allCoins.filter(
-      (c) =>
-        c.symbol.toLowerCase().includes(q.toLowerCase()) ||
-        c.name.toLowerCase().includes(q.toLowerCase())
-    );
-    if (!looksLikeAddress(q) && localHits.length > 0) {
-      setDexHits([]);
-      setSearchingDex(false);
-      return;
-    }
+  const { mergedResults, dexSearching: searchingDex } = useTokenSearch({
+    coins: allCoins,
+    query: quickQuery,
+    minLength: 2,
+    debounceMs: 220,
+  });
 
-    let cancelled = false;
-    setSearchingDex(true);
-    const timer = setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/token-lookup?q=${encodeURIComponent(q)}`);
-        if (res.ok && !cancelled) {
-          const json = (await res.json()) as { tokens: MarketCoin[] };
-          setDexHits(json.tokens ?? []);
-        }
-      } finally {
-        if (!cancelled) setSearchingDex(false);
-      }
-    }, 220);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [allCoins, quickQuery]);
-
-  const searchResults = useMemo(() => {
-    const q = quickQuery.trim().toLowerCase();
-    if (!q) return [];
-    if (looksLikeAddress(q)) return dexHits;
-    const local = allCoins
-      .filter((c) => c.symbol.toLowerCase().includes(q) || c.name.toLowerCase().includes(q))
-      .slice(0, 8);
-    return local.length > 0 ? local : dexHits;
-  }, [allCoins, dexHits, quickQuery]);
+  const searchResults = useMemo(
+    () => (quickQuery.trim() ? mergedResults.slice(0, 10) : []),
+    [mergedResults, quickQuery]
+  );
 
   const filteredLanguages = useMemo(() => {
     const q = langFilter.trim().toLowerCase();
@@ -142,7 +101,7 @@ export function Navbar() {
       navigateToCoin(searchResults[0]);
       return;
     }
-    if (looksLikeAddress(q)) {
+    if (looksLikeTokenAddress(q)) {
       setQuickQuery("");
       setSearchFocused(false);
       router.push(`/trade?address=${encodeURIComponent(q)}`);
@@ -208,14 +167,14 @@ export function Navbar() {
             </form>
 
             {searchFocused && quickQuery.trim().length > 0 && (
-              <div className="absolute right-0 top-full z-50 mt-1.5 w-80 rounded border border-[#2b3139] bg-[#181a20] p-1.5 shadow-2xl">
+              <div className="absolute right-0 top-full z-50 mt-1.5 w-80 max-w-[92vw] overflow-hidden rounded border border-[#2b3139] bg-[#181a20] p-1.5 shadow-2xl">
                 {searchingDex && searchResults.length === 0 ? (
                   <div className="px-3 py-3 text-center text-xs text-[#848e9c]">
                     Searching markets &amp; on-chain tokens...
                   </div>
                 ) : searchResults.length === 0 ? (
                   <div className="px-3 py-3 text-center text-xs text-[#848e9c]">
-                    {looksLikeAddress(quickQuery)
+                    {looksLikeTokenAddress(quickQuery)
                       ? "Looking up token contract..."
                       : "No coin found. Paste a contract address to load any token."}
                   </div>
@@ -225,14 +184,16 @@ export function Navbar() {
                       key={c.id}
                       type="button"
                       onMouseDown={() => navigateToCoin(c)}
-                      className="flex w-full items-center justify-between rounded px-2.5 py-2 text-xs hover:bg-[#1e2329]"
+                      className="flex w-full items-center justify-between gap-2 overflow-hidden rounded px-2.5 py-2 text-xs hover:bg-[#1e2329]"
                     >
-                      <div className="flex min-w-0 items-center gap-2">
+                      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
                         <CoinIcon src={c.image} symbol={c.symbol} size={18} />
-                        <span className="font-bold uppercase text-[#eaecef]">{c.symbol}/USDT</span>
-                        <span className="max-w-[80px] truncate text-[#848e9c]">{c.name}</span>
+                        <span className="max-w-[115px] shrink-0 truncate font-bold uppercase text-[#eaecef]">
+                          {c.symbol}/USDT
+                        </span>
+                        <span className="min-w-0 truncate text-[#848e9c]">{c.name}</span>
                         {c.dexChainId && (
-                          <span className="rounded bg-[#2b3139] px-1 py-0.5 text-[9px] font-semibold uppercase text-[#f0b90b]">
+                          <span className="shrink-0 rounded bg-[#2b3139] px-1 py-0.5 text-[9px] font-semibold uppercase text-[#f0b90b]">
                             {c.dexChainId}
                           </span>
                         )}

@@ -10,11 +10,7 @@ import { formatPricePlain } from "@/lib/format";
 import type { MarketCoin, SwapQuote } from "@/lib/types";
 import { useBinanceAllTickers } from "@/lib/useBinanceAllTickers";
 import { useMarketsList } from "@/lib/useMarketsList";
-
-function looksLikeAddress(q: string): boolean {
-  const s = q.trim();
-  return /^0x[a-fA-F0-9]{12,42}$/.test(s) || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
-}
+import { useTokenSearch } from "@/lib/useTokenSearch";
 
 export default function SwapPage() {
   const { formatMoney } = usePreferences();
@@ -44,8 +40,6 @@ export default function SwapPage() {
   const [quote, setQuote] = useState<SwapQuote | null>(null);
   const [pickerSide, setPickerSide] = useState<"from" | "to" | null>(null);
   const [pickerSearch, setPickerSearch] = useState("");
-  const [dexHits, setDexHits] = useState<MarketCoin[]>([]);
-  const [dexSearching, setDexSearching] = useState(false);
   const [status, setStatus] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   const resolveCoin = (id: string): MarketCoin | null =>
@@ -58,49 +52,18 @@ export default function SwapPage() {
   const toSym = toCoin?.symbol.toUpperCase() ?? "BTC";
   const availFrom = sandboxBalances[fromSym] ?? 0;
 
-  // Allow pasting any 0x / Solana contract address inside Swap token picker
-  useEffect(() => {
-    const q = pickerSearch.trim();
-    if (!pickerSide || !q || (!looksLikeAddress(q) && q.length < 3)) {
-      setDexHits([]);
-      return;
-    }
-    const localHits = coins.filter(
-      (c) => c.symbol.toLowerCase().includes(q.toLowerCase()) || c.name.toLowerCase().includes(q.toLowerCase())
-    );
-    if (!looksLikeAddress(q) && localHits.length > 0) {
-      setDexHits([]);
-      return;
-    }
+  const { mergedResults: swapPickerMerged, dexSearching } = useTokenSearch({
+    coins,
+    query: pickerSearch,
+    enabled: Boolean(pickerSide),
+    minLength: 2,
+    debounceMs: 240,
+  });
 
-    let cancelled = false;
-    const t = setTimeout(async () => {
-      setDexSearching(true);
-      try {
-        const res = await fetch(`/api/token-lookup?q=${encodeURIComponent(q)}`);
-        if (res.ok && !cancelled) {
-          const json = (await res.json()) as { tokens: MarketCoin[] };
-          setDexHits(json.tokens ?? []);
-        }
-      } finally {
-        if (!cancelled) setDexSearching(false);
-      }
-    }, 240);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [coins, pickerSearch, pickerSide]);
-
-  const pickerList = useMemo(() => {
-    const q = pickerSearch.trim().toLowerCase();
-    if (!q) return coins.slice(0, 80);
-    if (looksLikeAddress(q)) return dexHits;
-    const matched = coins.filter(
-      (c) => c.symbol.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)
-    );
-    return matched.length > 0 ? matched.slice(0, 80) : dexHits;
-  }, [coins, dexHits, pickerSearch]);
+  const pickerList = useMemo(
+    () => (pickerSearch.trim() ? swapPickerMerged.slice(0, 80) : coins.slice(0, 80)),
+    [coins, pickerSearch, swapPickerMerged]
+  );
 
   // Live Swap Quote
   useEffect(() => {
@@ -469,7 +432,7 @@ export default function SwapPage() {
             </div>
 
             <div className="max-h-80 space-y-1 overflow-y-auto">
-              {dexSearching ? (
+              {pickerList.length === 0 && dexSearching ? (
                 <div className="py-8 text-center text-sm text-[#848e9c]">
                   Resolving on-chain token contract...
                 </div>

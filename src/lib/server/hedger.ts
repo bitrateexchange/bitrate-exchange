@@ -145,17 +145,33 @@ export async function runAutoHedger(): Promise<{
   }
 
   const hotAddress = process.env.TURNKEY_HOT_WALLET_ADDRESS!.trim() as `0x${string}`;
-  const { exposures, hotByChain, prices } = await computeExposureReport();
+  await ensureSchema();
   const pool = getPool();
+  const lockClient = await pool.connect();
+  const lockRes = await lockClient.query<{ locked: boolean }>(
+    `SELECT pg_try_advisory_lock(998877) AS locked`
+  );
+  if (!lockRes.rows[0]?.locked) {
+    lockClient.release();
+    return {
+      hedgedCount: 0,
+      totalHedgedUsd: 0,
+      skippedReason: "Another hedge run is currently in progress.",
+      executions: [],
+    };
+  }
 
-  const executions: Array<{
-    id: string;
-    assetSymbol: string;
-    networkId: string;
-    direction: "BUY_HEDGE" | "SELL_HEDGE";
-    notionalUsd: number;
-    txHash: string;
-  }> = [];
+  try {
+    const { exposures, hotByChain, prices } = await computeExposureReport();
+
+    const executions: Array<{
+      id: string;
+      assetSymbol: string;
+      networkId: string;
+      direction: "BUY_HEDGE" | "SELL_HEDGE";
+      notionalUsd: number;
+      txHash: string;
+    }> = [];
 
   for (const row of exposures) {
     if (STABLE_SYMBOLS.has(row.symbol)) continue;
@@ -299,10 +315,14 @@ export async function runAutoHedger(): Promise<{
     }
   }
 
-  const totalHedgedUsd = Number(executions.reduce((a, b) => a + b.notionalUsd, 0).toFixed(2));
-  return {
-    hedgedCount: executions.length,
-    totalHedgedUsd,
-    executions,
-  };
+    const totalHedgedUsd = Number(executions.reduce((a, b) => a + b.notionalUsd, 0).toFixed(2));
+    return {
+      hedgedCount: executions.length,
+      totalHedgedUsd,
+      executions,
+    };
+  } finally {
+    await lockClient.query(`SELECT pg_advisory_unlock(998877)`).catch(() => {});
+    lockClient.release();
+  }
 }

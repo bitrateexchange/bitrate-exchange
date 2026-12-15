@@ -9,6 +9,7 @@ import type { CandlePoint, MarketCoin, SwapQuote } from "@/lib/types";
 import { useBinanceAllTickers } from "@/lib/useBinanceAllTickers";
 import { useBinanceStream } from "@/lib/useBinanceStream";
 import { useMarketsList } from "@/lib/useMarketsList";
+import { useTokenSearch } from "@/lib/useTokenSearch";
 import { CandlestickChart } from "./CandlestickChart";
 import { ChartHeadlinesSpotlight } from "./ChartHeadlinesSpotlight";
 import { CoinIcon } from "./CoinIcon";
@@ -36,11 +37,6 @@ function formatTradeQty(qty: number): string {
 }
 
 type OrderType = "MARKET" | "LIMIT" | "SWAP";
-
-function looksLikeAddress(q: string): boolean {
-  const s = q.trim();
-  return /^0x[a-fA-F0-9]{12,42}$/.test(s) || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
-}
 
 export function TradeTerminal() {
   const router = useRouter();
@@ -115,8 +111,6 @@ export function TradeTerminal() {
   const [pairSearch, setPairSearch] = useState("");
   const [pairFilter, setPairFilter] = useState<"all" | "fav">("all");
   const [pairDropdownOpen, setPairDropdownOpen] = useState(false);
-  const [dexTokens, setDexTokens] = useState<MarketCoin[]>([]);
-  const [dexSearching, setDexSearching] = useState(false);
 
   const [bottomTab, setBottomTab] = useState<"orders" | "history">("orders");
   const [statusMsg, setStatusMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -331,53 +325,25 @@ export function TradeTerminal() {
     };
   }, [activeCoin?.dexChainId, activeCoin?.dexPairAddress]);
 
-  // Search all coins OR paste token contract address via DexScreener
-  useEffect(() => {
-    const q = pairSearch.trim();
-    if (!q || (!looksLikeAddress(q) && q.length < 2)) {
-      setDexTokens([]);
-      return;
-    }
-    const localHits = coins.filter(
-      (c) =>
-        c.symbol.toLowerCase().includes(q.toLowerCase()) ||
-        c.name.toLowerCase().includes(q.toLowerCase())
-    );
-    if (!looksLikeAddress(q) && localHits.length > 0) {
-      setDexTokens([]);
-      return;
-    }
-
-    let cancelled = false;
-    const t = setTimeout(async () => {
-      setDexSearching(true);
-      try {
-        const res = await fetch(`/api/token-lookup?q=${encodeURIComponent(q)}`);
-        if (res.ok && !cancelled) {
-          const json = (await res.json()) as { tokens: MarketCoin[] };
-          setDexTokens(json.tokens ?? []);
-        }
-      } finally {
-        if (!cancelled) setDexSearching(false);
-      }
-    }, 260);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [coins, pairSearch]);
+  const { mergedResults: mergedPairResults, dexSearching } = useTokenSearch({
+    coins,
+    query: pairSearch,
+    minLength: 2,
+    debounceMs: 250,
+  });
 
   const filteredPairs = useMemo(() => {
     const q = pairSearch.trim().toLowerCase();
-    const sourceList =
-      pairFilter === "fav" ? coins.filter((c) => favorites.includes(c.id)) : coins;
-    if (!q) return sourceList.slice(0, 80);
-    if (looksLikeAddress(q)) return dexTokens;
-    const matched = sourceList.filter(
-      (c) => c.symbol.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)
-    );
-    return matched.length > 0 ? matched.slice(0, 80) : dexTokens;
-  }, [coins, dexTokens, favorites, pairFilter, pairSearch]);
+    if (!q) {
+      const sourceList =
+        pairFilter === "fav" ? coins.filter((c) => favorites.includes(c.id)) : coins;
+      return sourceList.slice(0, 80);
+    }
+    if (pairFilter === "fav") {
+      return mergedPairResults.filter((c) => favorites.includes(c.id)).slice(0, 80);
+    }
+    return mergedPairResults.slice(0, 80);
+  }, [coins, favorites, mergedPairResults, pairFilter, pairSearch]);
 
   // Swap mode quote calculation
   useEffect(() => {
@@ -1301,7 +1267,7 @@ export function TradeTerminal() {
             </div>
 
             <div className="h-64 space-y-0.5 overflow-y-auto text-[11px] tabular-nums">
-              {dexSearching ? (
+              {filteredPairs.length === 0 && dexSearching ? (
                 <div className="py-6 text-center text-xs text-[#848e9c]">
                   Resolving token address...
                 </div>

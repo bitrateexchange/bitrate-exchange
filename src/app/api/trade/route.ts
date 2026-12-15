@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "@/lib/server/auth";
 import { isDatabaseConfigured } from "@/lib/server/db";
+import { runAutoHedger } from "@/lib/server/hedger";
 import { executeAtomicSpotTrade } from "@/lib/server/ledger";
+import { getChainMode, isTurnkeyHotSignerReady } from "@/lib/server/turnkey";
 
 export async function POST(req: NextRequest) {
   try {
@@ -42,8 +44,22 @@ export async function POST(req: NextRequest) {
       quoteToken: body.quoteToken,
     });
 
+    // Trigger instant sub-second delta-neutral hedging on Mainnet if net exposure >= $100
+    let hedgeSummary: { hedgedCount: number; totalHedgedUsd: number } | undefined;
+    if (
+      getChainMode() === "mainnet" &&
+      isTurnkeyHotSignerReady() &&
+      Boolean(process.env.ZEROX_API_KEY?.trim())
+    ) {
+      const hRes = await runAutoHedger().catch(() => null);
+      if (hRes && hRes.hedgedCount > 0) {
+        hedgeSummary = { hedgedCount: hRes.hedgedCount, totalHedgedUsd: hRes.totalHedgedUsd };
+      }
+    }
+
     return NextResponse.json({
       ...result,
+      hedgeSummary,
       persistence: "neon-postgres",
     });
   } catch (err) {
