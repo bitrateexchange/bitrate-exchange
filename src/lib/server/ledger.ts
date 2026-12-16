@@ -25,7 +25,8 @@ import { bridgeToChainForWithdrawal } from "./bridge";
 import { ensureSchema, getPool, withTransaction } from "./db";
 import { computeExposureReport } from "./hedger";
 import { fetchServerLivePrices } from "./prices";
-import { verifySignedSwapQuote } from "./quote-signer";
+import { verifySignedSwapQuote, verifySignedWithdrawQuote } from "./quote-signer";
+import { calculateLiveWithdrawQuote } from "./withdraw-quote";
 import {
   ensureNativeGasForErc20Transfer,
   executeTurnkeyEvmTransfer,
@@ -795,6 +796,7 @@ export async function requestAtomicWithdrawal(params: {
   toAddress: string;
   amount: number;
   assetPriceUsd?: number;
+  withdrawQuoteToken?: string;
 }): Promise<{
   withdrawalId: string;
   feeAmount: number;
@@ -833,6 +835,34 @@ export async function requestAtomicWithdrawal(params: {
 
   const isEvmNet = ["bep20", "erc20", "base", "arbitrum", "polygon"].includes(params.networkId);
   const runtime = getEvmRuntimeConfig(params.networkId);
+
+  let authoritativePriceUsd = 0;
+  let effectiveFeeToken = 0;
+  let effectiveFeeUsd = 0;
+  let effectiveProfitUsd = 0;
+  let effectiveGasAndRouteUsd = 0;
+  let quoteId: string | null = null;
+  let feeNote = "";
+  let shortNetName = WITHDRAW_NETWORK_FEES[params.networkId].shortName;
+
+  if (params.withdrawQuoteToken) {
+    const signed = verifySignedWithdrawQuote(params.withdrawQuoteToken);
+    if (
+      signed &&
+      signed.symbol.toUpperCase() === sym &&
+      signed.networkId === params.networkId &&
+      Math.abs(signed.amount - params.amount) <= 1e-6
+    ) {
+      authoritativePriceUsd = signed.priceUsd;
+      effectiveFeeToken = signed.feeToken;
+      effectiveFeeUsd = signed.totalFeeUsd;
+      effectiveProfitUsd = signed.profitUsd;
+      effectiveGasAndRouteUsd = Number((signed.gasUsd + signed.routeFeeUsd).toFixed(4));
+      quoteId = signed.quoteId;
+      feeNote = `Live ${shortNetName} gas+route ($${effectiveGasAndRouteUsd.toFixed(4)}) + 0.05% Bitrate margin ($${effectiveProfitUsd.toFixed(4)})`;
+    }
+  }
+
   const prices = await fetchServerLivePrices([
     { symbol: runtime.nativeSymbol },
     { symbol: sym },
@@ -840,62 +870,82 @@ export async function requestAtomicWithdrawal(params: {
     { symbol: "USDC" },
   ]);
 
-  const authoritativePriceUsd =
-    prices[sym] ??
-    (["USDT", "USDC", "DAI", "FDUSD"].includes(sym) ? 1 : params.assetPriceUsd || 0);
+  if (!quoteId) {
+    const liveQ = await calculateLiveWithdrawQuote({
+      symbol: sym,
+      networkId: params.networkId,
+      amount: params.amount,
+      clientAssetPriceUsd: params.assetPriceUsd,
+    });
+    authoritativePriceUsd = liveQ.priceUsd;
+    effectiveFeeToken = liveQ.feeToken;
+    effectiveFeeUsd = liveQ.totalFeeUsd;
+    effectiveProfitUsd = liveQ.profitUsd;
+    effectiveGasAndRouteUsd = Number((liveQ.gasUsd + liveQ.routeFeeUsd).toFixed(4));
+    shortNetName = liveQ.shortName;
+    feeNote = `Live ${shortNetName} gas+route ($${effectiveGasAndRouteUsd.toFixed(4)}) + 0.05% Bitrate margin ($${effectiveProfitUsd.toFixed(4)})`;
+  }
 
-  const feeInfo = computeFixedWithdrawFee({
+  const baselineFee = computeFixedWithdrawFee({
     symbol: sym,
     networkId: params.networkId,
     assetPriceUsd: authoritativePriceUsd,
   });
 
-  if (params.amount < feeInfo.minWithdrawToken) {
+  if (params.amount < baselineFee.minWithdrawToken) {
     throw new Error(
-      `Minimum withdrawal on ${feeInfo.rule.shortName} is $${feeInfo.minWithdrawUsd} (~${feeInfo.minWithdrawToken.toFixed(6)} ${sym}).`
+      `Minimum withdrawal on ${shortNetName} is $${baselineFee.minWithdrawUsd} (~${baselineFee.minWithdrawToken.toFixed(6)} ${sym}).`
     );
   }
 
-  const totalDebit = Number((params.amount + feeInfo.feeToken).toFixed(8));
+  const totalDebit = Number((params.amount + effectiveFeeToken).toFixed(8));
   const withdrawalId = `wd_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const approxUsd = authoritativePriceUsd > 0 ? params.amount * authoritativePriceUsd : params.amount;
   const custodyTier: "hot_mpc" | "cold_safe_review" =
     approxUsd >= HOT_MPC_AUTO_LIMIT_USD ? "cold_safe_review" : "hot_mpc";
 
   const wdResult = await withTransaction(async (client) => {
+    if (quoteId) {
+      const dupQ = await client.query(`SELECT 1 FROM withdrawals WHERE quote_id = $1 LIMIT 1`, [quoteId]);
+      if ((dupQ.rowCount ?? 0) > 0) {
+        throw new Error("Withdrawal fee quote already used. Please refresh and submit again.");
+      }
+    }
+
     await applyBalanceDelta(client, {
       uid: params.uid,
       symbol: sym,
       delta: -totalDebit,
       entryType: "WITHDRAW_DEBIT",
       referenceId: withdrawalId,
-      note: `Send ${params.amount} ${sym} + ${feeInfo.feeToken} ${sym} fixed ${feeInfo.rule.shortName} fee`,
+      note: `Send ${params.amount} ${sym} + ${effectiveFeeToken} ${sym} (${feeNote})`,
     });
 
     await applyBalanceDelta(client, {
       uid: FEE_TREASURY_UID,
       symbol: sym,
-      delta: feeInfo.feeToken,
+      delta: effectiveFeeToken,
       entryType: "WITHDRAW_FEE",
       referenceId: withdrawalId,
-      note: `Fixed ${feeInfo.rule.shortName} gas + sweep reserve fee`,
+      note: feeNote,
     });
 
     await client.query(
       `INSERT INTO withdrawals (
-         id, uid, symbol, network_id, to_address, amount, fee_amount, fee_usd, total_debited, custody_tier, status
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending_mpc')`,
+         id, uid, symbol, network_id, to_address, amount, fee_amount, fee_usd, total_debited, custody_tier, status, quote_id
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending_mpc', $11)`,
       [
         withdrawalId,
         params.uid,
         sym,
         params.networkId,
-        params.toAddress.trim(),
+        trimmedTo,
         params.amount,
-        feeInfo.feeToken,
-        feeInfo.feeUsd,
+        effectiveFeeToken,
+        effectiveFeeUsd,
         totalDebit,
         custodyTier,
+        quoteId,
       ]
     );
 
@@ -908,8 +958,8 @@ export async function requestAtomicWithdrawal(params: {
 
     return {
       withdrawalId,
-      feeAmount: feeInfo.feeToken,
-      feeUsd: feeInfo.feeUsd,
+      feeAmount: effectiveFeeToken,
+      feeUsd: effectiveFeeUsd,
       netSendAmount: params.amount,
       custodyTier,
       balances,
@@ -1004,7 +1054,7 @@ export async function requestAtomicWithdrawal(params: {
         nativePriceUsd: prices[runtime.nativeSymbol] ?? 0,
       });
 
-      const netMargin = Number((feeInfo.feeUsd - txOut.gasPaidUsd).toFixed(8));
+      const netMargin = Number((effectiveFeeUsd - txOut.gasPaidUsd).toFixed(8));
       await pool.query(
         `UPDATE withdrawals
          SET status = 'confirmed', tx_hash = $1, gas_paid_usd = $2, net_gas_profit_usd = $3

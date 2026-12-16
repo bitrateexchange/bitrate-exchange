@@ -13,6 +13,20 @@ export interface SignedQuotePayload {
   expiresAt: number;
 }
 
+export interface SignedWithdrawQuotePayload {
+  quoteId: string;
+  symbol: string;
+  networkId: string;
+  amount: number;
+  priceUsd: number;
+  gasUsd: number;
+  routeFeeUsd: number;
+  profitUsd: number;
+  totalFeeUsd: number;
+  feeToken: number;
+  expiresAt: number;
+}
+
 function getQuoteSecret(): string {
   return (
     process.env.SESSION_SECRET?.trim() ||
@@ -21,23 +35,26 @@ function getQuoteSecret(): string {
   );
 }
 
-export function signSwapQuote(payload: SignedQuotePayload): string {
+function signHmacPayload(prefix: string, payload: unknown): string {
   const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
   const sig = crypto
     .createHmac("sha256", getQuoteSecret())
-    .update(`quote:${encoded}`)
+    .update(`${prefix}:${encoded}`)
     .digest("base64url");
   return `${encoded}.${sig}`;
 }
 
-export function verifySignedSwapQuote(token: string): SignedQuotePayload | null {
+function verifyHmacPayload<T extends { quoteId?: string; expiresAt?: number }>(
+  prefix: string,
+  token: string
+): T | null {
   if (!token || !token.includes(".")) return null;
   const [encoded, sig] = token.split(".");
   if (!encoded || !sig) return null;
 
   const expected = crypto
     .createHmac("sha256", getQuoteSecret())
-    .update(`quote:${encoded}`)
+    .update(`${prefix}:${encoded}`)
     .digest("base64url");
 
   const sigBuf = Buffer.from(sig);
@@ -47,7 +64,7 @@ export function verifySignedSwapQuote(token: string): SignedQuotePayload | null 
   }
 
   try {
-    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as SignedQuotePayload;
+    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as T;
     if (!parsed.quoteId || !parsed.expiresAt || parsed.expiresAt < Date.now()) {
       return null;
     }
@@ -55,4 +72,20 @@ export function verifySignedSwapQuote(token: string): SignedQuotePayload | null 
   } catch {
     return null;
   }
+}
+
+export function signSwapQuote(payload: SignedQuotePayload): string {
+  return signHmacPayload("quote", payload);
+}
+
+export function verifySignedSwapQuote(token: string): SignedQuotePayload | null {
+  return verifyHmacPayload<SignedQuotePayload>("quote", token);
+}
+
+export function signWithdrawQuote(payload: SignedWithdrawQuotePayload): string {
+  return signHmacPayload("wdquote", payload);
+}
+
+export function verifySignedWithdrawQuote(token: string): SignedWithdrawQuotePayload | null {
+  return verifyHmacPayload<SignedWithdrawQuotePayload>("wdquote", token);
 }

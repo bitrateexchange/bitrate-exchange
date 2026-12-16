@@ -97,6 +97,23 @@ export function WalletModal() {
   const [withdrawNetworkId, setWithdrawNetworkId] = useState("bep20");
   const [withdrawTo, setWithdrawTo] = useState("");
   const [withdrawAmount, setWithdrawAmount] = useState("");
+  const [liveWithdrawQuote, setLiveWithdrawQuote] = useState<{
+    symbol: string;
+    networkId: string;
+    amount: number;
+    gasUsd: number;
+    routeFeeUsd: number;
+    profitBps: number;
+    profitUsd: number;
+    totalFeeUsd: number;
+    feeToken: number;
+    totalDebitToken: number;
+    recipientReceivesToken: number;
+    routeMode: string;
+    routeLabel: string;
+    quoteToken: string;
+  } | null>(null);
+  const [withdrawQuoting, setWithdrawQuoting] = useState(false);
   const [withdrawRef, setWithdrawRef] = useState<{
     id: string;
     feeAmount: number;
@@ -341,6 +358,48 @@ export function WalletModal() {
     [withdrawTo, withdrawNetworkId]
   );
 
+  const withdrawPriceUsd =
+    marketCoins.find((c) => c.symbol.toUpperCase() === withdrawSym.toUpperCase())?.current_price ??
+    (["USDT", "USDC", "DAI", "FDUSD"].includes(withdrawSym.toUpperCase()) ? 1 : 0);
+
+  useEffect(() => {
+    if (!isWalletModalOpen || !account || tab !== "withdraw") return;
+    const amtNum = Number(withdrawAmount) || 0;
+    let cancelled = false;
+    setWithdrawQuoting(true);
+
+    const runQuote = async () => {
+      try {
+        const res = await fetch("/api/wallet/withdraw-quote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            symbol: withdrawSym,
+            networkId: withdrawNetworkId,
+            amount: amtNum,
+            assetPriceUsd: withdrawPriceUsd,
+          }),
+        });
+        if (res.ok && !cancelled) {
+          const data = await res.json();
+          setLiveWithdrawQuote(data);
+        }
+      } catch {
+        // Fallback smoothly to local estimate
+      } finally {
+        if (!cancelled) setWithdrawQuoting(false);
+      }
+    };
+
+    const timer = setTimeout(runQuote, 280);
+    const refreshTimer = setInterval(runQuote, 30_000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      clearInterval(refreshTimer);
+    };
+  }, [account, isWalletModalOpen, tab, withdrawAmount, withdrawNetworkId, withdrawPriceUsd, withdrawSym]);
+
   if (!isWalletModalOpen) return null;
 
   const activeDepositAddress =
@@ -355,15 +414,28 @@ export function WalletModal() {
     amount: depositAmount,
   });
 
-  const withdrawPriceUsd =
-    marketCoins.find((c) => c.symbol.toUpperCase() === withdrawSym.toUpperCase())?.current_price ??
-    (["USDT", "USDC", "DAI", "FDUSD"].includes(withdrawSym.toUpperCase()) ? 1 : 0);
-
   const withdrawFeeInfo = computeFixedWithdrawFee({
     symbol: withdrawSym,
     networkId: withdrawNetworkId,
     assetPriceUsd: withdrawPriceUsd,
   });
+
+  const activeQuoteMatches =
+    liveWithdrawQuote &&
+    liveWithdrawQuote.symbol === withdrawSym.toUpperCase() &&
+    liveWithdrawQuote.networkId === withdrawNetworkId &&
+    Math.abs(liveWithdrawQuote.amount - (Number(withdrawAmount) || 0)) <= 1e-6;
+
+  const shownFeeToken = activeQuoteMatches ? liveWithdrawQuote.feeToken : withdrawFeeInfo.feeToken;
+  const shownFeeUsd = activeQuoteMatches ? liveWithdrawQuote.totalFeeUsd : withdrawFeeInfo.feeUsd;
+  const shownGasAndRouteUsd = activeQuoteMatches
+    ? Number((liveWithdrawQuote.gasUsd + liveWithdrawQuote.routeFeeUsd).toFixed(4))
+    : withdrawFeeInfo.feeUsd;
+  const shownProfitUsd = activeQuoteMatches ? liveWithdrawQuote.profitUsd : 0;
+  const shownRouteLabel = activeQuoteMatches
+    ? liveWithdrawQuote.routeLabel
+    : `Live ${withdrawFeeInfo.rule.shortName} Estimate`;
+  const shownTotalDebit = ((Number(withdrawAmount) || 0) + shownFeeToken).toFixed(6);
 
   const handleCopy = async (text: string) => {
     await navigator.clipboard.writeText(text);
@@ -429,6 +501,7 @@ export function WalletModal() {
         to: withdrawTo,
         amount: Number(withdrawAmount),
         assetPriceUsd: withdrawPriceUsd,
+        withdrawQuoteToken: activeQuoteMatches ? liveWithdrawQuote.quoteToken : undefined,
       });
       setWithdrawRef(res);
       setWithdrawAmount("");
@@ -1065,23 +1138,37 @@ export function WalletModal() {
                 />
               </div>
 
-              <div className="space-y-1 rounded-lg border border-[#2b3139] bg-[#0b0e11] p-2.5 text-[11px]">
+              <div className="space-y-1.5 rounded-lg border border-[#2b3139] bg-[#0b0e11] p-2.5 text-[11px]">
+                <div className="flex items-center justify-between text-[#848e9c]">
+                  <span>Route</span>
+                  <span className="font-semibold text-[#eaecef]">
+                    {withdrawQuoting ? "Checking live gas..." : shownRouteLabel}
+                  </span>
+                </div>
                 <div className="flex justify-between text-[#848e9c]">
-                  <span>Fixed Network Fee ({withdrawFeeInfo.rule.shortName})</span>
+                  <span>Live Network Gas (+ Bridge/Swap)</span>
+                  <span className="font-mono text-[#eaecef]">${shownGasAndRouteUsd.toFixed(4)}</span>
+                </div>
+                <div className="flex justify-between text-[#848e9c]">
+                  <span>Service Fee (0.05%)</span>
+                  <span className="font-mono text-[#eaecef]">${shownProfitUsd.toFixed(4)}</span>
+                </div>
+                <div className="flex justify-between border-t border-[#2b3139] pt-1 text-[#848e9c]">
+                  <span>Total Fee</span>
                   <span className="font-mono font-semibold text-[#eaecef]">
-                    {withdrawFeeInfo.feeToken} {withdrawSym} (~${withdrawFeeInfo.feeUsd.toFixed(2)})
+                    {shownFeeToken} {withdrawSym} (~${shownFeeUsd.toFixed(2)})
                   </span>
                 </div>
                 <div className="flex justify-between text-[#848e9c]">
-                  <span>Total Debited</span>
+                  <span>Recipient Receives</span>
+                  <span className="font-mono font-semibold text-[#0ecb81]">
+                    {(Number(withdrawAmount) || 0).toFixed(6)} {withdrawSym}
+                  </span>
+                </div>
+                <div className="flex justify-between text-[#848e9c]">
+                  <span>Total Debited from Wallet</span>
                   <span className="font-mono font-semibold text-[#f0b90b]">
-                    {((Number(withdrawAmount) || 0) + withdrawFeeInfo.feeToken).toFixed(4)} {withdrawSym}
-                  </span>
-                </div>
-                <div className="flex justify-between text-[#848e9c]">
-                  <span>Ledger Storage</span>
-                  <span className="text-[#0ecb81]">
-                    {persistenceMode === "neon-postgres" ? "Neon Postgres Active" : "Local Dev Fallback"}
+                    {shownTotalDebit} {withdrawSym}
                   </span>
                 </div>
               </div>

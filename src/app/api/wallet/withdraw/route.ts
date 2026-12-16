@@ -23,6 +23,7 @@ export async function POST(req: NextRequest) {
       toAddress: string;
       amount: number;
       assetPriceUsd?: number;
+      withdrawQuoteToken?: string;
     };
 
     const result = await requestAtomicWithdrawal({
@@ -32,6 +33,7 @@ export async function POST(req: NextRequest) {
       toAddress: body.toAddress,
       amount: Number(body.amount),
       assetPriceUsd: body.assetPriceUsd ? Number(body.assetPriceUsd) : undefined,
+      withdrawQuoteToken: body.withdrawQuoteToken,
     });
 
     return NextResponse.json({ ...result, persistence: "neon-postgres" });

@@ -4,6 +4,9 @@ export const BITDECK_SPOT_FEE_RATE = BITDECK_SPOT_FEE_BPS / 10_000; // 0.0008 = 
 export const BITRATE_LIMIT_MAKER_FEE_BPS = Number(process.env.NEXT_PUBLIC_LIMIT_MAKER_FEE_BPS || "5");
 export const BITRATE_LIMIT_MAKER_FEE_RATE = BITRATE_LIMIT_MAKER_FEE_BPS / 10_000; // 0.0005 = 0.05%
 
+export const BITRATE_WITHDRAW_PROFIT_BPS = Number(process.env.NEXT_PUBLIC_WITHDRAW_PROFIT_BPS || "5");
+export const BITRATE_WITHDRAW_PROFIT_RATE = BITRATE_WITHDRAW_PROFIT_BPS / 10_000; // 0.0005 = 0.05%
+
 export const MIN_DEPOSIT_USD = 5;
 export const MIN_WITHDRAW_USD = 5;
 export const HOT_MPC_AUTO_LIMIT_USD = 10_000;
@@ -14,7 +17,7 @@ export const HOT_LOW_WATERMARK_USD = Number(process.env.HOT_LOW_WATERMARK_USD ||
 export const HOT_TARGET_FLOAT_USD = Number(process.env.HOT_TARGET_FLOAT_USD || "2000");
 export const HOT_HIGH_WATERMARK_USD = Number(process.env.HOT_HIGH_WATERMARK_USD || "5000");
 export const DIRECT_COLD_SWEEP_THRESHOLD_USD = 25_000;
-export const HEDGE_BATCH_THRESHOLD_USD = 100;
+export const HEDGE_BATCH_THRESHOLD_USD = Number(process.env.HEDGE_BATCH_THRESHOLD_USD || "10");
 export const HOT_CHAIN_FLOOR_USD = Number(process.env.HOT_CHAIN_FLOOR_USD || "300");
 
 export interface WithdrawNetworkFeeRule {
@@ -182,5 +185,63 @@ export function computeFixedWithdrawFee(params: {
     minWithdrawToken,
     minWithdrawUsd: rule.minWithdrawUsd,
     rule,
+  };
+}
+
+/**
+ * Computes transparent live withdrawal fee = live network gas + cross-chain/DEX route cost + 0.05% Bitrate profit.
+ */
+export function computeDynamicWithdrawFee(params: {
+  symbol: string;
+  networkId: string;
+  amount: number;
+  assetPriceUsd?: number;
+  liveNetworkGasUsd: number;
+  routeFeeUsd?: number;
+}): {
+  gasUsd: number;
+  routeFeeUsd: number;
+  profitBps: number;
+  profitUsd: number;
+  totalFeeUsd: number;
+  feeToken: number;
+  notionalUsd: number;
+  minWithdrawToken: number;
+  minWithdrawUsd: number;
+  rule: WithdrawNetworkFeeRule;
+} {
+  const baseline = computeFixedWithdrawFee({
+    symbol: params.symbol,
+    networkId: params.networkId,
+    assetPriceUsd: params.assetPriceUsd,
+  });
+  const sym = params.symbol.toUpperCase();
+  const price =
+    params.assetPriceUsd && params.assetPriceUsd > 0
+      ? params.assetPriceUsd
+      : sym === "USDT" || sym === "USDC" || sym === "DAI" || sym === "FDUSD"
+        ? 1
+        : 0;
+  const notionalUsd = price > 0 && params.amount > 0 ? params.amount * price : 0;
+  const gasUsd = Number(Math.max(0.01, params.liveNetworkGasUsd).toFixed(4));
+  const routeFeeUsd = Number(Math.max(0, params.routeFeeUsd ?? 0).toFixed(4));
+  const profitUsd = Number(((notionalUsd * BITRATE_WITHDRAW_PROFIT_BPS) / 10_000).toFixed(4));
+  const totalFeeUsd = Number((gasUsd + routeFeeUsd + profitUsd).toFixed(4));
+  const feeToken =
+    price > 0
+      ? Number((totalFeeUsd / price).toFixed(8))
+      : baseline.feeToken;
+
+  return {
+    gasUsd,
+    routeFeeUsd,
+    profitBps: BITRATE_WITHDRAW_PROFIT_BPS,
+    profitUsd,
+    totalFeeUsd,
+    feeToken,
+    notionalUsd: Number(notionalUsd.toFixed(2)),
+    minWithdrawToken: baseline.minWithdrawToken,
+    minWithdrawUsd: baseline.minWithdrawUsd,
+    rule: baseline.rule,
   };
 }

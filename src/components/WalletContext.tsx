@@ -98,6 +98,7 @@ interface WalletContextValue {
     amount: number;
     networkId?: string;
     assetPriceUsd?: number;
+    withdrawQuoteToken?: string;
   }) => Promise<WithdrawResult>;
   resetBalances: () => void;
 }
@@ -762,6 +763,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       amount: number;
       networkId?: string;
       assetPriceUsd?: number;
+      withdrawQuoteToken?: string;
     }): Promise<WithdrawResult> => {
       const resolvedNetId =
         params.networkId ?? CHAIN_ID_TO_WITHDRAW_NETWORK[selectedChainId] ?? "bep20";
@@ -776,6 +778,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
             toAddress: params.to,
             amount: params.amount,
             assetPriceUsd: params.assetPriceUsd,
+            withdrawQuoteToken: params.withdrawQuoteToken,
           }),
         });
         const data = (await res.json()) as {

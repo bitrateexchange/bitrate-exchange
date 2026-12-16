@@ -182,7 +182,9 @@ export async function runAutoHedger(): Promise<{
       let remainingTokens = row.unhedgedDelta;
 
       for (const networkId of LOW_GAS_CHAIN_ORDER) {
-        if (remainingTokens * row.priceUsd < HEDGE_BATCH_THRESHOLD_USD * 0.4) break;
+        if (remainingTokens * row.priceUsd < 5) break;
+        // Skip Ethereum L1 unless notional justifies L1 gas (~$3); hedge $10+ trades on cheap L2s
+        if (networkId === "erc20" && remainingTokens * row.priceUsd < 150) continue;
         const rt = getEvmRuntimeConfig(networkId);
         const supportsAsset =
           row.symbol === rt.nativeSymbol || Boolean(rt.tokenContracts[row.symbol]);
@@ -190,11 +192,11 @@ export async function runAutoHedger(): Promise<{
 
         const snap = hotByChain[networkId] ?? {};
         const localStableUsd = (snap.USDT ?? 0) + (snap.USDC ?? 0);
-        if (localStableUsd < 40) continue;
+        if (localStableUsd < 5) continue;
 
         const maxBuyUsd = Math.min(remainingTokens * row.priceUsd, localStableUsd * 0.92);
         const neededTokens = maxBuyUsd / row.priceUsd;
-        if (maxBuyUsd < 25) continue;
+        if (maxBuyUsd < 5) continue;
 
         try {
           const out = await rebalanceHotWalletWithZeroX({
@@ -251,14 +253,15 @@ export async function runAutoHedger(): Promise<{
       let excessTokens = Math.abs(row.unhedgedDelta);
 
       for (const networkId of LOW_GAS_CHAIN_ORDER) {
-        if (excessTokens * row.priceUsd < HEDGE_BATCH_THRESHOLD_USD * 0.4) break;
+        if (excessTokens * row.priceUsd < 5) break;
+        if (networkId === "erc20" && excessTokens * row.priceUsd < 150) continue;
         const rt = getEvmRuntimeConfig(networkId);
         const snap = hotByChain[networkId] ?? {};
         const heldHere = snap[row.symbol] ?? 0;
         const gasReserve = row.symbol === rt.nativeSymbol ? 0.006 : 0;
         const sellable = Math.min(excessTokens, Math.max(0, heldHere - gasReserve));
         const sellUsd = sellable * row.priceUsd;
-        if (sellUsd < 25) continue;
+        if (sellUsd < 5) continue;
 
         const targetStable = rt.tokenContracts.USDC ? "USDC" : rt.tokenContracts.USDT ? "USDT" : null;
         if (!targetStable) continue;

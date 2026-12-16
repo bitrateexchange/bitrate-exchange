@@ -358,3 +358,55 @@ export async function bridgeToChainForWithdrawal(params: {
 
   return { ok: false, reason: `No cross-chain ${sym} surplus found on other L2 hubs.` };
 }
+
+/**
+ * Estimates live cross-chain bridge cost (Relay / LI.FI spread + origin gas) without executing.
+ */
+export async function quoteCrossChainBridgeFee(params: {
+  targetNetworkId: string;
+  symbol: string;
+  neededAmount: number;
+  assetPriceUsd: number;
+  hotAddress: `0x${string}`;
+  snapshots?: Record<string, Record<string, number>>;
+}): Promise<{
+  available: boolean;
+  fromNetworkId?: string;
+  provider?: "relay" | "lifi";
+  bridgeFeeUsd: number;
+}> {
+  if (getChainMode() !== "mainnet" || params.neededAmount <= 0) {
+    return { available: false, bridgeFeeUsd: 0 };
+  }
+  const sym = params.symbol.toUpperCase();
+  const snaps = params.snapshots ?? (await getAllActiveEvmSnapshots(params.hotAddress));
+  const candidates = L2_HUB_CHAINS.filter((n) => n !== params.targetNetworkId);
+
+  for (const srcNet of candidates) {
+    const bal = snaps[srcNet]?.[sym] ?? 0;
+    const srcNative = getEvmRuntimeConfig(srcNet).nativeSymbol;
+    const spendable = sym === srcNative ? Math.max(0, bal - 0.005) : bal;
+    if (spendable < params.neededAmount * 1.01) continue;
+
+    const quote = await fetchRelayOrLifiBridgeQuote({
+      fromNetworkId: srcNet,
+      toNetworkId: params.targetNetworkId,
+      symbol: sym,
+      amount: params.neededAmount,
+      hotAddress: params.hotAddress,
+    });
+    if (quote) {
+      const spreadTokens = Math.max(0, params.neededAmount - quote.estimatedToAmount);
+      const spreadUsd = spreadTokens * (params.assetPriceUsd > 0 ? params.assetPriceUsd : 1);
+      const originGasUsd = srcNet === "bep20" ? 0.12 : 0.06;
+      return {
+        available: true,
+        fromNetworkId: srcNet,
+        provider: quote.provider,
+        bridgeFeeUsd: Number(Math.max(0.25, spreadUsd + originGasUsd).toFixed(4)),
+      };
+    }
+  }
+
+  return { available: false, bridgeFeeUsd: 0.65 };
+}
