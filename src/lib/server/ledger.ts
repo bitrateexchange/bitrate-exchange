@@ -898,9 +898,16 @@ export async function requestAtomicWithdrawal(params: {
     );
   }
 
-  const totalDebit = Number((params.amount + effectiveFeeToken).toFixed(8));
+  const totalDebit = Number(params.amount.toFixed(8));
+  const netSendAmount = Number((totalDebit - effectiveFeeToken).toFixed(8));
+  if (netSendAmount <= 0) {
+    throw new Error(
+      `Withdrawal amount (${totalDebit} ${sym}) must exceed the live network fee (${effectiveFeeToken} ${sym}).`
+    );
+  }
+
   const withdrawalId = `wd_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-  const approxUsd = authoritativePriceUsd > 0 ? params.amount * authoritativePriceUsd : params.amount;
+  const approxUsd = authoritativePriceUsd > 0 ? netSendAmount * authoritativePriceUsd : netSendAmount;
   const custodyTier: "hot_mpc" | "cold_safe_review" =
     approxUsd >= HOT_MPC_AUTO_LIMIT_USD ? "cold_safe_review" : "hot_mpc";
 
@@ -918,7 +925,7 @@ export async function requestAtomicWithdrawal(params: {
       delta: -totalDebit,
       entryType: "WITHDRAW_DEBIT",
       referenceId: withdrawalId,
-      note: `Send ${params.amount} ${sym} + ${effectiveFeeToken} ${sym} (${feeNote})`,
+      note: `Send ${netSendAmount} ${sym} + ${effectiveFeeToken} ${sym} (${feeNote})`,
     });
 
     await applyBalanceDelta(client, {
@@ -940,7 +947,7 @@ export async function requestAtomicWithdrawal(params: {
         sym,
         params.networkId,
         trimmedTo,
-        params.amount,
+        netSendAmount,
         effectiveFeeToken,
         effectiveFeeUsd,
         totalDebit,
@@ -960,7 +967,7 @@ export async function requestAtomicWithdrawal(params: {
       withdrawalId,
       feeAmount: effectiveFeeToken,
       feeUsd: effectiveFeeUsd,
-      netSendAmount: params.amount,
+      netSendAmount,
       custodyTier,
       balances,
     };
@@ -981,12 +988,12 @@ export async function requestAtomicWithdrawal(params: {
     });
 
     const pool = getPool();
-    if (balCheck.tokenMapped && balCheck.balance < params.amount) {
+    if (balCheck.tokenMapped && balCheck.balance < netSendAmount) {
       try {
         const rebal = await rebalanceHotWalletWithZeroX({
           networkId: params.networkId,
           targetSymbol: sym,
-          neededAmount: params.amount,
+          neededAmount: netSendAmount,
           targetPriceUsd: authoritativePriceUsd,
           pricesBySymbol: prices,
           hotAddress,
@@ -1015,12 +1022,12 @@ export async function requestAtomicWithdrawal(params: {
     }
 
     // Phase 5 on-demand cross-chain bridge refill when same-chain & 0x DEX swap are short
-    if (balCheck.tokenMapped && balCheck.balance < params.amount) {
+    if (balCheck.tokenMapped && balCheck.balance < netSendAmount) {
       try {
         const bridged = await bridgeToChainForWithdrawal({
           targetNetworkId: params.networkId,
           symbol: sym,
-          neededAmount: params.amount - balCheck.balance,
+          neededAmount: netSendAmount - balCheck.balance,
           hotAddress,
           withdrawalId,
         });
@@ -1036,7 +1043,7 @@ export async function requestAtomicWithdrawal(params: {
       }
     }
 
-    if (!balCheck.tokenMapped || balCheck.balance < params.amount) {
+    if (!balCheck.tokenMapped || balCheck.balance < netSendAmount) {
       return {
         ...wdResult,
         autoStatus: "queued_for_rebalance",
@@ -1050,7 +1057,7 @@ export async function requestAtomicWithdrawal(params: {
         toAddress: params.toAddress.trim() as `0x${string}`,
         networkId: params.networkId,
         symbol: sym,
-        amount: params.amount,
+        amount: netSendAmount,
         nativePriceUsd: prices[runtime.nativeSymbol] ?? 0,
       });
 

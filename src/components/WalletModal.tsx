@@ -428,14 +428,9 @@ export function WalletModal() {
 
   const shownFeeToken = activeQuoteMatches ? liveWithdrawQuote.feeToken : withdrawFeeInfo.feeToken;
   const shownFeeUsd = activeQuoteMatches ? liveWithdrawQuote.totalFeeUsd : withdrawFeeInfo.feeUsd;
-  const shownGasAndRouteUsd = activeQuoteMatches
-    ? Number((liveWithdrawQuote.gasUsd + liveWithdrawQuote.routeFeeUsd).toFixed(4))
-    : withdrawFeeInfo.feeUsd;
-  const shownProfitUsd = activeQuoteMatches ? liveWithdrawQuote.profitUsd : 0;
-  const shownRouteLabel = activeQuoteMatches
-    ? liveWithdrawQuote.routeLabel
-    : `Live ${withdrawFeeInfo.rule.shortName} Estimate`;
-  const shownTotalDebit = ((Number(withdrawAmount) || 0) + shownFeeToken).toFixed(6);
+  const enteredAmountNum = Math.max(0, Number(withdrawAmount) || 0);
+  const shownRecipientReceives = Math.max(0, enteredAmountNum - shownFeeToken);
+  const shownTotalDebit = enteredAmountNum.toFixed(6);
 
   const handleCopy = async (text: string) => {
     await navigator.clipboard.writeText(text);
@@ -1093,7 +1088,7 @@ export function WalletModal() {
                 >
                   {supportedWithdrawNetworks.map((net) => (
                     <option key={net.networkId} value={net.networkId}>
-                      {net.shortName} — {net.label} (Fixed Fee ~${net.flatFeeUsd.toFixed(2)})
+                      {net.shortName} — {net.label}
                     </option>
                   ))}
                 </select>
@@ -1121,10 +1116,19 @@ export function WalletModal() {
               <div>
                 <div className="mb-1 flex items-center justify-between text-xs text-[#848e9c]">
                   <span>Amount</span>
-                  <span>
-                    Min: ${withdrawFeeInfo.minWithdrawUsd} (~
-                    {withdrawFeeInfo.minWithdrawToken.toFixed(4)} {withdrawSym})
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span>
+                      Min: ${withdrawFeeInfo.minWithdrawUsd} (~
+                      {withdrawFeeInfo.minWithdrawToken.toFixed(4)} {withdrawSym})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setWithdrawAmount(String(sandboxBalances[withdrawSym] ?? 0))}
+                      className="rounded bg-[#2b3139] px-1.5 py-0.5 text-[10px] font-bold text-[#f0b90b] transition hover:bg-[#3b424c]"
+                    >
+                      MAX
+                    </button>
+                  </div>
                 </div>
                 <input
                   type="number"
@@ -1139,22 +1143,8 @@ export function WalletModal() {
               </div>
 
               <div className="space-y-1.5 rounded-lg border border-[#2b3139] bg-[#0b0e11] p-2.5 text-[11px]">
-                <div className="flex items-center justify-between text-[#848e9c]">
-                  <span>Route</span>
-                  <span className="font-semibold text-[#eaecef]">
-                    {withdrawQuoting ? "Checking live gas..." : shownRouteLabel}
-                  </span>
-                </div>
                 <div className="flex justify-between text-[#848e9c]">
-                  <span>Live Network Gas (+ Bridge/Swap)</span>
-                  <span className="font-mono text-[#eaecef]">${shownGasAndRouteUsd.toFixed(4)}</span>
-                </div>
-                <div className="flex justify-between text-[#848e9c]">
-                  <span>Service Fee (0.05%)</span>
-                  <span className="font-mono text-[#eaecef]">${shownProfitUsd.toFixed(4)}</span>
-                </div>
-                <div className="flex justify-between border-t border-[#2b3139] pt-1 text-[#848e9c]">
-                  <span>Total Fee</span>
+                  <span>{withdrawQuoting ? "Total Fees (Checking live...)" : `Total Fees (${withdrawFeeInfo.rule.shortName})`}</span>
                   <span className="font-mono font-semibold text-[#eaecef]">
                     {shownFeeToken} {withdrawSym} (~${shownFeeUsd.toFixed(2)})
                   </span>
@@ -1162,10 +1152,10 @@ export function WalletModal() {
                 <div className="flex justify-between text-[#848e9c]">
                   <span>Recipient Receives</span>
                   <span className="font-mono font-semibold text-[#0ecb81]">
-                    {(Number(withdrawAmount) || 0).toFixed(6)} {withdrawSym}
+                    {shownRecipientReceives.toFixed(6)} {withdrawSym}
                   </span>
                 </div>
-                <div className="flex justify-between text-[#848e9c]">
+                <div className="flex justify-between border-t border-[#2b3139] pt-1 text-[#848e9c]">
                   <span>Total Debited from Wallet</span>
                   <span className="font-mono font-semibold text-[#f0b90b]">
                     {shownTotalDebit} {withdrawSym}
