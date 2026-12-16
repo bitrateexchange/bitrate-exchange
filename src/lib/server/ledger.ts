@@ -28,6 +28,22 @@ import { fetchServerLivePrices } from "./prices";
 import { verifySignedSwapQuote, verifySignedWithdrawQuote } from "./quote-signer";
 import { calculateLiveWithdrawQuote } from "./withdraw-quote";
 import {
+  discoverBtcDeposits,
+  discoverSolanaDeposits,
+  discoverTronDeposits,
+  discoverXrpDeposits,
+  executeTurnkeyBtcTransfer,
+  executeTurnkeySolanaTransfer,
+  executeTurnkeyTronTransfer,
+  executeTurnkeyXrpTransfer,
+  getBtcBalance,
+  getNonEvmHotVaultAddresses,
+  getSolanaTokenBalance,
+  getTronTokenBalance,
+  getXrpSpendableBalance,
+  rebalanceSolanaWithJupiter,
+} from "./non-evm";
+import {
   ensureNativeGasForErc20Transfer,
   executeTurnkeyEvmTransfer,
   getAllActiveEvmSnapshots,
@@ -1087,6 +1103,103 @@ export async function requestAtomicWithdrawal(params: {
     }
   }
 
+  // Non-EVM automated Turnkey Hot Vault payout (< $10,000) for Solana, TRON, Bitcoin & XRP
+  if (
+    custodyTier === "hot_mpc" &&
+    ["sol", "trc20", "btc", "xrp"].includes(params.networkId) &&
+    isTurnkeyConfigured() &&
+    getChainMode() === "mainnet"
+  ) {
+    const pool = getPool();
+    try {
+      const vaults = await getNonEvmHotVaultAddresses();
+      let txHash: string | undefined;
+      let gasPaidNative = 0;
+
+      if (params.networkId === "sol" && vaults.sol) {
+        let solCheck = await getSolanaTokenBalance({ address: vaults.sol, symbol: sym });
+        if (solCheck.mapped && solCheck.balance < netSendAmount) {
+          const jup = await rebalanceSolanaWithJupiter({
+            targetSymbol: sym,
+            neededAmount: netSendAmount - solCheck.balance,
+            targetPriceUsd: authoritativePriceUsd,
+            hotAddress: vaults.sol,
+          }).catch(() => ({ rebalanced: false }));
+          if (jup.rebalanced) {
+            solCheck = await getSolanaTokenBalance({ address: vaults.sol, symbol: sym });
+          }
+        }
+        if (solCheck.mapped && solCheck.balance >= netSendAmount) {
+          const out = await executeTurnkeySolanaTransfer({
+            fromAddress: vaults.sol,
+            toAddress: trimmedTo,
+            symbol: sym,
+            amount: netSendAmount,
+          });
+          txHash = out.txHash;
+          gasPaidNative = out.gasPaidNative;
+        }
+      } else if (params.networkId === "trc20" && vaults.tron) {
+        const tronCheck = await getTronTokenBalance({ address: vaults.tron, symbol: sym });
+        if (tronCheck.balance >= netSendAmount) {
+          const out = await executeTurnkeyTronTransfer({
+            fromAddress: vaults.tron,
+            toAddress: trimmedTo,
+            symbol: sym,
+            amount: netSendAmount,
+          });
+          txHash = out.txHash;
+          gasPaidNative = out.gasPaidNative;
+        }
+      } else if (params.networkId === "btc" && vaults.btc) {
+        const btcBal = await getBtcBalance(vaults.btc);
+        if (btcBal >= netSendAmount + 0.00003) {
+          const out = await executeTurnkeyBtcTransfer({
+            fromAddress: vaults.btc,
+            toAddress: trimmedTo,
+            amount: netSendAmount,
+          });
+          txHash = out.txHash;
+          gasPaidNative = out.gasPaidNative;
+        }
+      } else if (params.networkId === "xrp" && vaults.xrp) {
+        const xrpBal = await getXrpSpendableBalance(vaults.xrp);
+        if (xrpBal >= netSendAmount) {
+          const out = await executeTurnkeyXrpTransfer({
+            fromAddress: vaults.xrp,
+            toAddress: trimmedTo,
+            amount: netSendAmount,
+          });
+          txHash = out.txHash;
+          gasPaidNative = out.gasPaidNative;
+        }
+      }
+
+      if (txHash) {
+        const gasPaidUsd = Number((gasPaidNative * (prices[runtime.nativeSymbol] ?? 0)).toFixed(8));
+        const netMargin = Number((effectiveFeeUsd - gasPaidUsd).toFixed(8));
+        await pool.query(
+          `UPDATE withdrawals
+           SET status = 'confirmed', tx_hash = $1, gas_paid_usd = $2, net_gas_profit_usd = $3
+           WHERE id = $4`,
+          [txHash, gasPaidUsd, netMargin, withdrawalId]
+        );
+        await pool.query(
+          `INSERT INTO custody_gas_logs (action_type, network_id, tx_hash, gas_paid_native, gas_paid_usd, reference_id)
+           VALUES ('hot_withdrawal', $1, $2, $3, $4, $5)`,
+          [params.networkId, txHash, gasPaidNative, gasPaidUsd, withdrawalId]
+        );
+        return {
+          ...wdResult,
+          autoStatus: "confirmed_onchain",
+          txHash,
+        };
+      }
+    } catch {
+      // If Hot Vault lacks gas/liquidity, keep safely in pending_mpc queue for /admin
+    }
+  }
+
   return {
     ...wdResult,
     autoStatus: custodyTier === "cold_safe_review" ? "cold_safe_review" : "queued_for_rebalance",
@@ -1343,6 +1456,78 @@ export async function updateWithdrawalStatus(params: {
   });
 }
 
+export async function pollNonEvmDeposits(): Promise<{
+  scannedUsers: number;
+  creditedCount: number;
+}> {
+  if (getChainMode() !== "mainnet") {
+    return { scannedUsers: 0, creditedCount: 0 };
+  }
+  await ensureSchema();
+  const pool = getPool();
+  const usersRes = await pool.query<{
+    uid: string;
+    sol_address: string;
+    tron_address: string;
+    btc_address: string;
+    xrp_address: string;
+    xrp_tag: string;
+  }>(
+    `SELECT uid, sol_address, tron_address, btc_address, xrp_address, xrp_tag
+     FROM users
+     ORDER BY created_at DESC
+     LIMIT 20`
+  );
+
+  let creditedCount = 0;
+  const livePrices = await fetchServerLivePrices([
+    { symbol: "SOL" },
+    { symbol: "TRX" },
+    { symbol: "BTC" },
+    { symbol: "XRP" },
+    { symbol: "USDT" },
+    { symbol: "USDC" },
+  ]);
+
+  for (const u of usersRes.rows) {
+    const checks = [
+      { net: "sol", addr: u.sol_address, fn: () => discoverSolanaDeposits(u.sol_address) },
+      { net: "trc20", addr: u.tron_address, fn: () => discoverTronDeposits(u.tron_address) },
+      { net: "btc", addr: u.btc_address, fn: () => discoverBtcDeposits(u.btc_address) },
+      { net: "xrp", addr: u.xrp_address, fn: () => discoverXrpDeposits(u.xrp_address, u.xrp_tag) },
+    ];
+    for (const c of checks) {
+      if (!c.addr) continue;
+      try {
+        const deps = await c.fn();
+        for (const d of deps) {
+          let unitUsd = livePrices[d.symbol];
+          if (!unitUsd) {
+            const p = await fetchServerLivePrices([{ symbol: d.symbol }]);
+            unitUsd = p[d.symbol] ?? (["USDT", "USDC", "FDUSD"].includes(d.symbol) ? 1 : 0);
+          }
+          const res = await recordVerifiedDeposit({
+            txHash: d.txHash,
+            networkId: c.net,
+            depositAddress: c.addr,
+            fromAddress: d.fromAddress,
+            symbol: d.symbol,
+            amount: d.amount,
+            usdValue: Number((d.amount * unitUsd).toFixed(4)),
+            confirmations: d.confirmations,
+            xrpTag: c.net === "xrp" ? u.xrp_tag : undefined,
+          });
+          if (res.credited) creditedCount++;
+        }
+      } catch {
+        // Non-EVM public RPC error should not halt other chains
+      }
+    }
+  }
+
+  return { scannedUsers: usersRes.rows.length, creditedCount };
+}
+
 export async function autoSweepPendingDeposits(): Promise<{
   sweptCount: number;
   skippedReason?: string;
@@ -1365,17 +1550,125 @@ export async function autoSweepPendingDeposits(): Promise<{
   }>(
     `SELECT id, network_id, symbol, amount, deposit_address, sweep_status
      FROM deposits
-     WHERE sweep_status LIKE 'pending_%' AND network_id IN ('bep20','erc20','base','arbitrum','polygon')
+     WHERE sweep_status LIKE 'pending_%'
+       AND network_id IN ('bep20','erc20','base','arbitrum','polygon','sol','trc20','btc','xrp')
      ORDER BY created_at ASC
-     LIMIT 10`
+     LIMIT 15`
   );
 
   let sweptCount = 0;
   let lastError: string | undefined;
   const coldSafe = getColdVaultSafeAddress();
   const hotVault = process.env.TURNKEY_HOT_WALLET_ADDRESS!.trim();
+  const nonEvmVaults = await getNonEvmHotVaultAddresses().catch(() => ({} as Awaited<ReturnType<typeof getNonEvmHotVaultAddresses>>));
 
   for (const dep of pendingRes.rows) {
+    const isEvmDep = ["bep20", "erc20", "base", "arbitrum", "polygon"].includes(dep.network_id);
+
+    if (!isEvmDep) {
+      try {
+        let txHash = "";
+        let destAddr = "";
+        let gasNative = 0;
+
+        if (dep.network_id === "sol" && nonEvmVaults.sol) {
+          destAddr = nonEvmVaults.sol;
+          const isNative = dep.symbol.toUpperCase() === "SOL";
+          if (!isNative) {
+            const boxSol = await getSolanaTokenBalance({
+              address: dep.deposit_address,
+              symbol: "SOL",
+            });
+            if (boxSol.balance < 0.0025) {
+              await executeTurnkeySolanaTransfer({
+                fromAddress: nonEvmVaults.sol,
+                toAddress: dep.deposit_address,
+                symbol: "SOL",
+                amount: 0.0025,
+              });
+            }
+          }
+          const out = await executeTurnkeySolanaTransfer({
+            fromAddress: dep.deposit_address,
+            toAddress: destAddr,
+            symbol: dep.symbol,
+            amount: Number(dep.amount),
+            sweepMaxNative: isNative,
+          });
+          txHash = out.txHash;
+          gasNative = out.gasPaidNative;
+        } else if (dep.network_id === "trc20" && nonEvmVaults.tron) {
+          destAddr = nonEvmVaults.tron;
+          const isNative = dep.symbol.toUpperCase() === "TRX";
+          if (!isNative) {
+            const boxTrx = await getTronTokenBalance({
+              address: dep.deposit_address,
+              symbol: "TRX",
+            });
+            if (boxTrx.balance < 18) {
+              await executeTurnkeyTronTransfer({
+                fromAddress: nonEvmVaults.tron,
+                toAddress: dep.deposit_address,
+                symbol: "TRX",
+                amount: 22,
+              });
+            }
+          }
+          const out = await executeTurnkeyTronTransfer({
+            fromAddress: dep.deposit_address,
+            toAddress: destAddr,
+            symbol: dep.symbol,
+            amount: Number(dep.amount),
+            sweepMaxNative: isNative,
+          });
+          txHash = out.txHash;
+          gasNative = out.gasPaidNative;
+        } else if (dep.network_id === "btc" && nonEvmVaults.btc) {
+          destAddr = nonEvmVaults.btc;
+          const out = await executeTurnkeyBtcTransfer({
+            fromAddress: dep.deposit_address,
+            toAddress: destAddr,
+            amount: Number(dep.amount),
+            sweepAll: true,
+          });
+          txHash = out.txHash;
+          gasNative = out.gasPaidNative;
+        } else if (dep.network_id === "xrp" && nonEvmVaults.xrp) {
+          destAddr = nonEvmVaults.xrp;
+          if (dep.deposit_address !== destAddr) {
+            const spendable = await getXrpSpendableBalance(dep.deposit_address);
+            if (spendable > 0.2) {
+              const out = await executeTurnkeyXrpTransfer({
+                fromAddress: dep.deposit_address,
+                toAddress: destAddr,
+                amount: Number(spendable.toFixed(6)),
+              });
+              txHash = out.txHash;
+              gasNative = out.gasPaidNative;
+            }
+          }
+        }
+
+        if (txHash && destAddr) {
+          await pool.query(
+            `UPDATE deposits
+             SET sweep_status = 'swept_to_hot', sweep_tx_hash = $1, custody_destination = $2
+             WHERE id = $3`,
+            [txHash, destAddr, dep.id]
+          );
+          await pool.query(
+            `INSERT INTO custody_gas_logs (action_type, network_id, tx_hash, gas_paid_native, gas_paid_usd, reference_id)
+             VALUES ('deposit_sweep', $1, $2, $3, 0, $4)`,
+            [dep.network_id, txHash, gasNative, `dep_${dep.id}`]
+          );
+          sweptCount++;
+        }
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : "Non-EVM sweep skipped";
+      }
+      continue;
+    }
+
     const dest =
       dep.sweep_status === "pending_cold_safe_sweep" && coldSafe
         ? coldSafe

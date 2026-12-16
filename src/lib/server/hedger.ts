@@ -1,10 +1,12 @@
 import { HEDGE_BATCH_THRESHOLD_USD } from "@/lib/fees";
 import { ensureSchema, getPool } from "./db";
+import { resolveEvmTokenContract } from "./evm-tokens";
 import { fetchServerLivePrices } from "./prices";
 import {
   getAllActiveEvmSnapshots,
   getChainMode,
   getColdVaultSafeAddress,
+  getEvmHotWalletTokenBalance,
   getEvmRuntimeConfig,
   isTurnkeyHotSignerReady,
   rebalanceHotWalletWithZeroX,
@@ -62,6 +64,28 @@ export async function computeExposureReport(): Promise<{
     for (const [sym, bal] of Object.entries(snap)) {
       hotHeld[sym] = (hotHeld[sym] ?? 0) + bal;
     }
+  }
+
+  // Also check any dynamic long-tail EVM tokens held by users so unhedged random altcoins get measured
+  if (hotAddress && hotAddress.startsWith("0x")) {
+    const extraSyms = Object.keys(userOwed).filter(
+      (s) => !STABLE_SYMBOLS.has(s) && !(s in hotHeld)
+    );
+    await Promise.all(
+      extraSyms.slice(0, 8).map(async (sym) => {
+        for (const net of LOW_GAS_CHAIN_ORDER) {
+          const check = await getEvmHotWalletTokenBalance({
+            networkId: net,
+            symbol: sym,
+            address: hotAddress,
+          }).catch(() => null);
+          if (check?.tokenMapped) {
+            hotByChain[net] = { ...(hotByChain[net] ?? {}), [sym]: check.balance };
+            hotHeld[sym] = (hotHeld[sym] ?? 0) + check.balance;
+          }
+        }
+      })
+    );
   }
 
   const coldHeld: Record<string, number> = {};
@@ -186,9 +210,12 @@ export async function runAutoHedger(): Promise<{
         // Skip Ethereum L1 unless notional justifies L1 gas (~$3); hedge $10+ trades on cheap L2s
         if (networkId === "erc20" && remainingTokens * row.priceUsd < 150) continue;
         const rt = getEvmRuntimeConfig(networkId);
-        const supportsAsset =
-          row.symbol === rt.nativeSymbol || Boolean(rt.tokenContracts[row.symbol]);
-        if (!supportsAsset) continue;
+        const mappedToken =
+          row.symbol === rt.nativeSymbol
+            ? true
+            : Boolean(rt.tokenContracts[row.symbol]) ||
+              Boolean(await resolveEvmTokenContract(networkId, row.symbol));
+        if (!mappedToken) continue;
 
         const snap = hotByChain[networkId] ?? {};
         const localStableUsd = (snap.USDT ?? 0) + (snap.USDC ?? 0);

@@ -31,6 +31,7 @@ import {
   sepolia,
 } from "viem/chains";
 import type { DepositAddresses } from "@/lib/deposit-networks";
+import { resolveEvmTokenContract, STATIC_MAINNET_EVM_TOKENS } from "./evm-tokens";
 
 const ERC20_TRANSFER_ABI = [
   {
@@ -145,10 +146,7 @@ export function getEvmRuntimeConfig(networkId: string): EvmRuntimeConfig {
           chain: bsc,
           rpcUrl: process.env.BSC_RPC_URL?.trim() || "https://bsc-dataseed.binance.org",
           nativeSymbol: "BNB",
-          tokenContracts: {
-            USDT: { address: "0x55d398326f99059fF775485246999027B3197955", decimals: 18 },
-            USDC: { address: "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d", decimals: 18 },
-          },
+          tokenContracts: STATIC_MAINNET_EVM_TOKENS.bep20,
         }
       : {
           chain: bscTestnet,
@@ -166,9 +164,7 @@ export function getEvmRuntimeConfig(networkId: string): EvmRuntimeConfig {
           chain: base,
           rpcUrl: process.env.BASE_RPC_URL?.trim() || "https://mainnet.base.org",
           nativeSymbol: "ETH",
-          tokenContracts: {
-            USDC: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", decimals: 6 },
-          },
+          tokenContracts: STATIC_MAINNET_EVM_TOKENS.base,
         }
       : {
           chain: baseSepolia,
@@ -184,10 +180,7 @@ export function getEvmRuntimeConfig(networkId: string): EvmRuntimeConfig {
           chain: arbitrum,
           rpcUrl: process.env.ARBITRUM_RPC_URL?.trim() || "https://arb1.arbitrum.io/rpc",
           nativeSymbol: "ETH",
-          tokenContracts: {
-            USDT: { address: "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9", decimals: 6 },
-            USDC: { address: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", decimals: 6 },
-          },
+          tokenContracts: STATIC_MAINNET_EVM_TOKENS.arbitrum,
         }
       : {
           chain: arbitrumSepolia,
@@ -205,10 +198,7 @@ export function getEvmRuntimeConfig(networkId: string): EvmRuntimeConfig {
           chain: polygon,
           rpcUrl: process.env.POLYGON_RPC_URL?.trim() || "https://polygon-bor-rpc.publicnode.com",
           nativeSymbol: "POL",
-          tokenContracts: {
-            USDT: { address: "0xc2132D05D31c914a87C6611C10748AEb04B58e8F", decimals: 6 },
-            USDC: { address: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", decimals: 6 },
-          },
+          tokenContracts: STATIC_MAINNET_EVM_TOKENS.polygon,
         }
       : {
           chain: polygonAmoy,
@@ -224,10 +214,7 @@ export function getEvmRuntimeConfig(networkId: string): EvmRuntimeConfig {
         chain: mainnet,
         rpcUrl: process.env.ETHEREUM_RPC_URL?.trim() || "https://ethereum-rpc.publicnode.com",
         nativeSymbol: "ETH",
-        tokenContracts: {
-          USDT: { address: "0xdAC17F958D2ee523a2206206994597C13D831ec7", decimals: 6 },
-          USDC: { address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", decimals: 6 },
-        },
+        tokenContracts: STATIC_MAINNET_EVM_TOKENS.erc20,
       }
     : {
         chain: sepolia,
@@ -351,7 +338,8 @@ export async function executeTurnkeyEvmTransfer(params: {
       });
     }
   } else {
-    const tokenCfg = runtime.tokenContracts[sym];
+    const tokenCfg =
+      runtime.tokenContracts[sym] ?? (await resolveEvmTokenContract(params.networkId, sym));
     if (!tokenCfg) {
       throw new Error(
         `${sym} contract is not mapped on ${runtime.chain.name}. Complete manually or switch BITRATE_CHAIN_MODE.`
@@ -409,7 +397,8 @@ export async function getEvmHotWalletTokenBalance(params: {
     };
   }
 
-  const tokenCfg = runtime.tokenContracts[sym];
+  const tokenCfg =
+    runtime.tokenContracts[sym] ?? (await resolveEvmTokenContract(params.networkId, sym));
   if (!tokenCfg) {
     return { balance: 0, decimals: 18, isNative: false, tokenMapped: false };
   }
@@ -443,26 +432,37 @@ export async function getEvmHotWalletSnapshot(params: {
   });
 
   const out: Record<string, number> = {};
-  try {
-    const nativeWei = await publicClient.getBalance({ address: targetAddr });
-    out[runtime.nativeSymbol] = Number(Number(formatEther(nativeWei)).toFixed(6));
-  } catch {
-    // RPC timeout handled gracefully in admin summary
-  }
+  const nativePromise = publicClient
+    .getBalance({ address: targetAddr })
+    .then((wei) => {
+      out[runtime.nativeSymbol] = Number(Number(formatEther(wei)).toFixed(6));
+    })
+    .catch(() => {});
 
-  for (const [sym, cfg] of Object.entries(runtime.tokenContracts)) {
-    try {
-      const raw = await publicClient.readContract({
-        address: cfg.address,
-        abi: ERC20_TRANSFER_ABI,
-        functionName: "balanceOf",
-        args: [targetAddr],
-      });
-      out[sym] = Number(Number(formatUnits(raw, cfg.decimals)).toFixed(6));
-    } catch {
-      // Skip slow token RPC checks cleanly
-    }
-  }
+  const seenAddrs = new Set<string>();
+  const tokenEntries = Object.entries(runtime.tokenContracts).filter(([, cfg]) => {
+    const k = cfg.address.toLowerCase();
+    if (seenAddrs.has(k)) return false;
+    seenAddrs.add(k);
+    return true;
+  });
+
+  await Promise.all([
+    nativePromise,
+    ...tokenEntries.map(async ([sym, cfg]) => {
+      try {
+        const raw = await publicClient.readContract({
+          address: cfg.address,
+          abi: ERC20_TRANSFER_ABI,
+          functionName: "balanceOf",
+          args: [targetAddr],
+        });
+        out[sym] = Number(Number(formatUnits(raw, cfg.decimals)).toFixed(6));
+      } catch {
+        // Skip slow token RPC checks cleanly
+      }
+    }),
+  ]);
   return out;
 }
 
@@ -637,13 +637,15 @@ export async function rebalanceHotWalletWithZeroX(params: {
   const runtime = getEvmRuntimeConfig(params.networkId);
   const targetSym = params.targetSymbol.toUpperCase();
   const isTargetNative = targetSym === runtime.nativeSymbol;
-  const targetToken = runtime.tokenContracts[targetSym];
+  const targetToken = isTargetNative
+    ? null
+    : runtime.tokenContracts[targetSym] ?? (await resolveEvmTokenContract(params.networkId, targetSym));
   if (!isTargetNative && !targetToken) {
     return { rebalanced: false, reason: `${targetSym} has no mapped DEX contract on ${runtime.chain.name}.` };
   }
 
-  const targetAddr = isTargetNative ? ZEROX_NATIVE_SENTINEL : targetToken.address;
-  const targetDecimals = isTargetNative ? 18 : targetToken.decimals;
+  const targetAddr = isTargetNative ? ZEROX_NATIVE_SENTINEL : targetToken!.address;
+  const targetDecimals = isTargetNative ? 18 : targetToken!.decimals;
   const targetUsd = Math.max(0.01, params.targetPriceUsd || params.pricesBySymbol[targetSym] || 0);
   const requiredUsdWithBuffer = params.neededAmount * targetUsd * 1.035;
 

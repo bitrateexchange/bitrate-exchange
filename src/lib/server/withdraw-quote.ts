@@ -2,11 +2,20 @@ import crypto from "crypto";
 import { createPublicClient, formatEther, http } from "viem";
 import { computeDynamicWithdrawFee, WITHDRAW_NETWORK_FEES } from "@/lib/fees";
 import { quoteCrossChainBridgeFee } from "./bridge";
+import { resolveEvmTokenContract } from "./evm-tokens";
+import {
+  getBtcBalance,
+  getNonEvmHotVaultAddresses,
+  getSolanaTokenBalance,
+  getTronTokenBalance,
+  getXrpSpendableBalance,
+} from "./non-evm";
 import { fetchServerLivePrices } from "./prices";
 import { signWithdrawQuote } from "./quote-signer";
 import {
   getAllActiveEvmSnapshots,
   getChainMode,
+  getEvmHotWalletTokenBalance,
   getEvmRuntimeConfig,
   isTurnkeyHotSignerReady,
 } from "./turnkey";
@@ -123,12 +132,24 @@ export async function calculateLiveWithdrawQuote(params: {
           ),
         ]);
         const chainSnap = snapshots[params.networkId] ?? {};
-        const localAssetBal = chainSnap[sym] ?? 0;
+        let localAssetBal = chainSnap[sym] ?? 0;
+        if (localAssetBal === 0 && !rt.tokenContracts[sym]) {
+          const dynBal = await getEvmHotWalletTokenBalance({
+            networkId: params.networkId,
+            symbol: sym,
+            address: hotAddress,
+          }).catch(() => null);
+          if (dynBal?.tokenMapped) localAssetBal = dynBal.balance;
+        }
+        const dynMapped =
+          isNative ||
+          Boolean(rt.tokenContracts[sym]) ||
+          Boolean(await resolveEvmTokenContract(params.networkId, sym).catch(() => null));
 
         if (localAssetBal >= params.amount) {
           routeMode = "direct_hot";
           routeLabel = `Live ${netRule.shortName} Gas (Direct Hot MPC)`;
-        } else {
+        } else if (dynMapped) {
           const shortfallTokens = params.amount - localAssetBal;
           const shortfallUsd = shortfallTokens * (assetPriceUsd > 0 ? assetPriceUsd : 1);
           const localStableUsd = (chainSnap.USDT ?? 0) + (chainSnap.USDC ?? 0);
@@ -180,6 +201,43 @@ export async function calculateLiveWithdrawQuote(params: {
     });
     routeMode = "direct_hot";
     routeLabel = `Live ${netRule.shortName} Gas`;
+  } else if (getChainMode() === "mainnet" && params.amount > 0) {
+    // Non-EVM live Hot Vault balance check (SOL Jupiter / TRON / BTC / XRP)
+    try {
+      const vaults = await getNonEvmHotVaultAddresses();
+      if (params.networkId === "sol" && vaults.sol) {
+        const sBal = await getSolanaTokenBalance({ address: vaults.sol, symbol: sym });
+        if (sBal.mapped && sBal.balance >= params.amount) {
+          routeMode = "direct_hot";
+          routeLabel = "Live SOL Network Gas (Direct Hot Vault)";
+        } else if (sBal.mapped) {
+          const shortfallUsd = (params.amount - sBal.balance) * (assetPriceUsd > 0 ? assetPriceUsd : 1);
+          routeFeeUsd = Number(Math.max(0.03, shortfallUsd * 0.001).toFixed(4));
+          routeMode = "same_chain_swap";
+          routeLabel = "Live Solana Jupiter Swap + Gas";
+        }
+      } else if (params.networkId === "trc20" && vaults.tron) {
+        const tBal = await getTronTokenBalance({ address: vaults.tron, symbol: sym });
+        if (tBal.balance >= params.amount) {
+          routeMode = "direct_hot";
+          routeLabel = "Live TRC20 Energy/Bandwidth (Direct Hot Vault)";
+        }
+      } else if (params.networkId === "btc" && vaults.btc) {
+        const bBal = await getBtcBalance(vaults.btc);
+        if (bBal >= params.amount) {
+          routeMode = "direct_hot";
+          routeLabel = "Live Bitcoin Miner Fee (Direct Hot Vault)";
+        }
+      } else if (params.networkId === "xrp" && vaults.xrp) {
+        const xBal = await getXrpSpendableBalance(vaults.xrp);
+        if (xBal >= params.amount) {
+          routeMode = "direct_hot";
+          routeLabel = "Live XRPL Fee (Direct Hot Vault)";
+        }
+      }
+    } catch {
+      // Keep baseline non-EVM network fee cleanly
+    }
   }
 
   const dyn = computeDynamicWithdrawFee({

@@ -159,6 +159,15 @@ const SCHEMA_STATEMENTS = [
   `ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS net_gas_profit_usd NUMERIC(28, 10) NOT NULL DEFAULT 0`,
   `ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS quote_id TEXT`,
   `ALTER TABLE trades ADD COLUMN IF NOT EXISTS dex_cost_usd NUMERIC(28, 10) NOT NULL DEFAULT 0`,
+  `CREATE TABLE IF NOT EXISTS token_contracts_cache (
+    network_id VARCHAR(24) NOT NULL,
+    symbol VARCHAR(32) NOT NULL,
+    contract_address TEXT NOT NULL,
+    decimals INTEGER NOT NULL,
+    source VARCHAR(32) NOT NULL DEFAULT 'verified',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (network_id, symbol)
+  )`,
   `ALTER TABLE trades ADD COLUMN IF NOT EXISTS quote_id TEXT`,
 ];
 

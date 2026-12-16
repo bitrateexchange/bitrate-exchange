@@ -3,7 +3,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { rebalanceHotChainsProactive } from "@/lib/server/bridge";
 import { isDatabaseConfigured } from "@/lib/server/db";
 import { runAutoHedger } from "@/lib/server/hedger";
-import { autoSweepPendingDeposits, rebalanceHotToColdSafe } from "@/lib/server/ledger";
+import {
+  autoSweepPendingDeposits,
+  pollNonEvmDeposits,
+  rebalanceHotToColdSafe,
+} from "@/lib/server/ledger";
 
 function safeEquals(a: string, b: string): boolean {
   const ab = Buffer.from(a);
@@ -40,6 +44,11 @@ async function handleRebalance(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized cron trigger." }, { status: 401 });
     }
 
+    const nonEvmPoll = await pollNonEvmDeposits().catch((err) => ({
+      scannedUsers: 0,
+      creditedCount: 0,
+      error: err instanceof Error ? err.message : "Poll skipped",
+    }));
     const sweep = await autoSweepPendingDeposits();
     const hedge = await runAutoHedger();
     const bridge = await rebalanceHotChainsProactive();
@@ -47,6 +56,7 @@ async function handleRebalance(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
+      nonEvmPoll,
       sweep,
       hedge,
       bridge,

@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isDatabaseConfigured } from "@/lib/server/db";
+import { resolveEvmTokenByAddress } from "@/lib/server/evm-tokens";
 import { recordVerifiedDeposit } from "@/lib/server/ledger";
 import { fetchServerLivePrices } from "@/lib/server/prices";
 
@@ -24,6 +25,10 @@ interface AlchemyActivity {
   asset?: string;
   value?: number;
   category?: string;
+  rawContract?: {
+    address?: string;
+    decimal?: number;
+  };
 }
 
 interface AlchemyPayload {
@@ -75,16 +80,29 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ processed: 0, results: [] });
     }
 
-    const priceInputs = activities
-      .map((act) => ({ symbol: (act.asset || "ETH").toUpperCase() }))
+    const resolvedAssets = await Promise.all(
+      activities.map(async (act) => {
+        if (act.rawContract?.address && /^0x[a-fA-F0-9]{40}$/.test(act.rawContract.address)) {
+          const resolved = await resolveEvmTokenByAddress(networkId, act.rawContract.address).catch(
+            () => null
+          );
+          if (resolved?.symbol) return resolved.symbol;
+        }
+        return (act.asset || "ETH").toUpperCase();
+      })
+    );
+
+    const priceInputs = resolvedAssets
+      .map((symbol) => ({ symbol }))
       .filter((x) => Boolean(x.symbol));
     const livePrices = await fetchServerLivePrices(priceInputs);
 
     const results: Array<{ txHash: string; credited: boolean; uid?: string; reason?: string }> = [];
 
-    for (const act of activities) {
+    for (let i = 0; i < activities.length; i++) {
+      const act = activities[i];
       if (!act.hash || !act.toAddress || !act.value || act.value <= 0) continue;
-      const sym = (act.asset || "ETH").toUpperCase();
+      const sym = resolvedAssets[i] || "ETH";
       const unitUsd = livePrices[sym] ?? (sym === "USDT" || sym === "USDC" ? 1 : 0);
       const usdValue = Number((act.value * unitUsd).toFixed(4));
 

@@ -978,7 +978,7 @@ export function WalletModal() {
                   </span>
                 </div>
 
-                {activeNetwork?.family === "evm" && persistenceMode === "neon-postgres" && (
+                {persistenceMode === "neon-postgres" && (
                   <div className="space-y-2 rounded-lg border border-[#2b3139] bg-[#0b0e11] p-2.5">
                     <div className="text-[11px] font-medium text-[#848e9c]">
                       Sent funds already? Verify directly on-chain:
@@ -988,7 +988,11 @@ export function WalletModal() {
                         type="text"
                         value={depositVerifyHash}
                         onChange={(e) => setDepositVerifyHash(e.target.value)}
-                        placeholder="Optional Tx Hash (0x...) or leave blank to auto-scan"
+                        placeholder={
+                          activeNetwork?.family === "evm"
+                            ? "Optional Tx Hash (0x...) or leave blank to auto-scan"
+                            : `Optional ${activeNetwork?.shortName ?? ""} Tx Hash or blank to auto-scan`
+                        }
                         className="min-w-0 flex-1 rounded border border-[#2b3139] bg-[#181a20] px-2.5 py-1.5 font-mono text-[11px] text-[#eaecef] focus:border-[#f0b90b] focus:outline-none"
                       />
                       <button
