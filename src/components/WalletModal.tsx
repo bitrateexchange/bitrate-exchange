@@ -7,7 +7,9 @@ import {
   buildDepositQrValue,
   DEPOSIT_COINS,
   getAddressForFamily,
+  getAddressPlaceholderForNetwork,
   getNetworksForCoin,
+  validateAddressForNetwork,
 } from "@/lib/deposit-networks";
 import {
   computeFixedWithdrawFee,
@@ -299,6 +301,46 @@ export function WalletModal() {
     }
   }, [account, googleClientId, googleProfile, isWalletModalOpen]);
 
+  const withdrawableAssets = useMemo(() => {
+    const nonBrt = Object.keys(sandboxBalances).filter(
+      (sym) => sym.toUpperCase() !== "BRT" && (sandboxBalances[sym] ?? 0) > 0
+    );
+    if (nonBrt.length > 0) return nonBrt;
+    const anyNonBrt = Object.keys(sandboxBalances).filter((sym) => sym.toUpperCase() !== "BRT");
+    return anyNonBrt.length > 0 ? anyNonBrt : ["USDT"];
+  }, [sandboxBalances]);
+
+  useEffect(() => {
+    if (!withdrawableAssets.includes(withdrawSym) && withdrawableAssets[0]) {
+      setWithdrawSym(withdrawableAssets[0]);
+    }
+  }, [withdrawableAssets, withdrawSym]);
+
+  const supportedWithdrawNetworks = useMemo(
+    () =>
+      getNetworksForCoin(withdrawSym)
+        .map((n) => WITHDRAW_NETWORK_FEES[n.id])
+        .filter(Boolean),
+    [withdrawSym]
+  );
+
+  useEffect(() => {
+    if (
+      supportedWithdrawNetworks.length > 0 &&
+      !supportedWithdrawNetworks.some((n) => n.networkId === withdrawNetworkId)
+    ) {
+      setWithdrawNetworkId(supportedWithdrawNetworks[0].networkId);
+    }
+  }, [supportedWithdrawNetworks, withdrawNetworkId]);
+
+  const withdrawAddressCheck = useMemo(
+    () =>
+      withdrawTo.trim()
+        ? validateAddressForNetwork(withdrawTo, withdrawNetworkId)
+        : { valid: true },
+    [withdrawTo, withdrawNetworkId]
+  );
+
   if (!isWalletModalOpen) return null;
 
   const activeDepositAddress =
@@ -374,6 +416,11 @@ export function WalletModal() {
     e.preventDefault();
     setError(null);
     setWithdrawRef(null);
+    const addrCheck = validateAddressForNetwork(withdrawTo, withdrawNetworkId);
+    if (!addrCheck.valid) {
+      setError(addrCheck.error || "Invalid destination wallet address for selected network.");
+      return;
+    }
     setBusy(true);
     try {
       const res = await requestCryptoWithdraw({
@@ -940,35 +987,42 @@ export function WalletModal() {
           {account && tab === "withdraw" && (
             <form onSubmit={handleWithdraw} className="space-y-3.5">
               <div>
-                <label className="mb-1 block text-xs text-[#848e9c]">Network</label>
+                <label className="mb-1 block text-xs text-[#848e9c]">Asset</label>
                 <select
-                  value={withdrawNetworkId}
-                  onChange={(e) => setWithdrawNetworkId(e.target.value)}
+                  value={withdrawSym}
+                  onChange={(e) => {
+                    setWithdrawSym(e.target.value);
+                    setError(null);
+                  }}
                   className="w-full rounded-lg border border-[#2b3139] bg-[#0b0e11] px-3 py-2 text-xs font-semibold text-[#eaecef] focus:border-[#f0b90b] focus:outline-none"
                 >
-                  {Object.values(WITHDRAW_NETWORK_FEES).map((net) => (
-                    <option key={net.networkId} value={net.networkId}>
-                      {net.shortName} — {net.label} (Fixed Fee ~${net.flatFeeUsd.toFixed(2)})
+                  {withdrawableAssets.map((sym) => (
+                    <option key={sym} value={sym}>
+                      {sym} (Avbl: {(sandboxBalances[sym] ?? 0).toFixed(4)})
                     </option>
                   ))}
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-xs text-[#848e9c]">Asset</label>
+                <div className="mb-1 flex items-center justify-between text-xs text-[#848e9c]">
+                  <span>Network</span>
+                  <span className="text-[10px] text-[#0ecb81]">
+                    {supportedWithdrawNetworks.length} supported for {withdrawSym}
+                  </span>
+                </div>
                 <select
-                  value={withdrawSym}
-                  onChange={(e) => setWithdrawSym(e.target.value)}
-                  className="w-full rounded-lg border border-[#2b3139] bg-[#0b0e11] px-3 py-2 text-xs font-semibold text-[#eaecef]"
+                  value={withdrawNetworkId}
+                  onChange={(e) => {
+                    setWithdrawNetworkId(e.target.value);
+                    setError(null);
+                  }}
+                  className="w-full rounded-lg border border-[#2b3139] bg-[#0b0e11] px-3 py-2 text-xs font-semibold text-[#eaecef] focus:border-[#f0b90b] focus:outline-none"
                 >
-                  {Object.keys(sandboxBalances).length === 0 ? (
-                    <option value="USDT">USDT (Avbl: 0.0000)</option>
-                  ) : (
-                    Object.keys(sandboxBalances).map((sym) => (
-                      <option key={sym} value={sym}>
-                        {sym} (Avbl: {(sandboxBalances[sym] ?? 0).toFixed(4)})
-                      </option>
-                    ))
-                  )}
+                  {supportedWithdrawNetworks.map((net) => (
+                    <option key={net.networkId} value={net.networkId}>
+                      {net.shortName} — {net.label} (Fixed Fee ~${net.flatFeeUsd.toFixed(2)})
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
@@ -979,10 +1033,17 @@ export function WalletModal() {
                   type="text"
                   value={withdrawTo}
                   onChange={(e) => setWithdrawTo(e.target.value)}
-                  placeholder="Enter destination address..."
+                  placeholder={getAddressPlaceholderForNetwork(withdrawNetworkId)}
                   required
-                  className="w-full rounded-lg border border-[#2b3139] bg-[#0b0e11] px-3 py-2 font-mono text-xs text-[#eaecef] focus:border-[#f0b90b] focus:outline-none"
+                  className={`w-full rounded-lg border bg-[#0b0e11] px-3 py-2 font-mono text-xs text-[#eaecef] focus:outline-none ${
+                    !withdrawAddressCheck.valid
+                      ? "border-[#f6465d] focus:border-[#f6465d]"
+                      : "border-[#2b3139] focus:border-[#f0b90b]"
+                  }`}
                 />
+                {!withdrawAddressCheck.valid && withdrawAddressCheck.error && (
+                  <p className="mt-1 text-[11px] text-[#f6465d]">{withdrawAddressCheck.error}</p>
+                )}
               </div>
               <div>
                 <div className="mb-1 flex items-center justify-between text-xs text-[#848e9c]">

@@ -73,6 +73,88 @@ export function getNetworksForCoin(symbol: string): NetworkOption[] {
   return ids.map((id) => DEPOSIT_NETWORKS[id]).filter(Boolean);
 }
 
+export function isNetworkSupportedForCoin(symbol: string, networkId: string): boolean {
+  return getNetworksForCoin(symbol).some((n) => n.id === networkId);
+}
+
+export function getAddressPlaceholderForNetwork(networkId: string): string {
+  const net = DEPOSIT_NETWORKS[networkId];
+  if (!net) return "Enter destination address...";
+  if (net.family === "btc") return "bc1q... / 1... / 3... (Bitcoin address)";
+  if (net.family === "sol") return "Solana Base58 address (32–44 chars)...";
+  if (net.family === "tron") return "T... (34-character TRON TRC20 address)";
+  if (net.family === "xrp") return "r... (XRP Ledger address)";
+  return `0x... (${net.shortName} EVM wallet address)`;
+}
+
+export function validateAddressForNetwork(
+  address: string,
+  networkId: string
+): { valid: boolean; error?: string } {
+  const trimmed = address.trim();
+  const net = DEPOSIT_NETWORKS[networkId];
+  if (!net) {
+    return { valid: false, error: `Unsupported withdrawal network '${networkId}'.` };
+  }
+  if (!trimmed) {
+    return { valid: false, error: "Enter a destination blockchain address." };
+  }
+
+  if (net.family === "evm") {
+    if (!/^0x[a-fA-F0-9]{40}$/.test(trimmed)) {
+      return {
+        valid: false,
+        error: `Invalid ${net.shortName} address. Enter a valid 42-character 0x EVM address.`,
+      };
+    }
+    return { valid: true };
+  }
+
+  if (net.family === "btc") {
+    const isBech32 = /^(bc1|tb1)[a-z0-9]{25,87}$/.test(trimmed.toLowerCase());
+    const isBase58 = /^[13mn2][a-km-zA-HJ-NP-Z1-9]{25,39}$/.test(trimmed);
+    if (!isBech32 && !isBase58) {
+      return {
+        valid: false,
+        error: "Invalid Bitcoin address. Enter a valid BTC address (bc1..., 1..., or 3...).",
+      };
+    }
+    return { valid: true };
+  }
+
+  if (net.family === "sol") {
+    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(trimmed)) {
+      return {
+        valid: false,
+        error: "Invalid Solana address. Enter a valid 32–44 character Base58 Solana address.",
+      };
+    }
+    return { valid: true };
+  }
+
+  if (net.family === "tron") {
+    if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(trimmed)) {
+      return {
+        valid: false,
+        error: "Invalid TRON (TRC20) address. TRON addresses must start with 'T' (34 chars).",
+      };
+    }
+    return { valid: true };
+  }
+
+  if (net.family === "xrp") {
+    if (!/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(trimmed)) {
+      return {
+        valid: false,
+        error: "Invalid XRP Ledger address. XRP addresses must start with 'r' (25–35 chars).",
+      };
+    }
+    return { valid: true };
+  }
+
+  return { valid: true };
+}
+
 export function getAddressForFamily(
   addresses: DepositAddresses,
   family: AddressFamily

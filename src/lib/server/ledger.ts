@@ -1,5 +1,10 @@
 import type { PoolClient } from "@neondatabase/serverless";
-import type { DepositAddresses } from "@/lib/deposit-networks";
+import {
+  type DepositAddresses,
+  getNetworksForCoin,
+  isNetworkSupportedForCoin,
+  validateAddressForNetwork,
+} from "@/lib/deposit-networks";
 import {
   BITDECK_SPOT_FEE_RATE,
   BITRATE_LIMIT_MAKER_FEE_RATE,
@@ -11,6 +16,7 @@ import {
   HOT_MPC_AUTO_LIMIT_USD,
   HOT_TARGET_FLOAT_USD,
   MIN_DEPOSIT_USD,
+  WITHDRAW_NETWORK_FEES,
 } from "@/lib/fees";
 import type { ExperienceLevel, LimitOrder, TradeRecord } from "@/lib/types";
 import { deriveDepositIdentity } from "./addresses";
@@ -807,8 +813,22 @@ export async function requestAtomicWithdrawal(params: {
   if (!Number.isFinite(params.amount) || params.amount <= 0) {
     throw new Error("Enter a valid positive withdrawal amount.");
   }
-  if (!params.toAddress.trim() || params.toAddress.trim().length < 20) {
-    throw new Error("Enter a valid destination blockchain address.");
+
+  if (!WITHDRAW_NETWORK_FEES[params.networkId]) {
+    throw new Error(`Unsupported withdrawal network '${params.networkId}'.`);
+  }
+  if (!isNetworkSupportedForCoin(sym, params.networkId)) {
+    const allowed = getNetworksForCoin(sym)
+      .map((n) => n.shortName)
+      .join(", ");
+    throw new Error(
+      `${sym} withdrawals are not supported on ${WITHDRAW_NETWORK_FEES[params.networkId].shortName}. Supported networks: ${allowed}.`
+    );
+  }
+  const trimmedTo = params.toAddress.trim();
+  const addrCheck = validateAddressForNetwork(trimmedTo, params.networkId);
+  if (!addrCheck.valid) {
+    throw new Error(addrCheck.error || "Enter a valid destination blockchain address.");
   }
 
   const isEvmNet = ["bep20", "erc20", "base", "arbitrum", "polygon"].includes(params.networkId);
