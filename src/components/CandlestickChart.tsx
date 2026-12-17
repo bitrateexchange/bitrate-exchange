@@ -635,7 +635,7 @@ export const CandlestickChart = React.memo(function CandlestickChart({
 
       <div
         ref={containerRef}
-        style={{ height }}
+        style={{ height, width: "100%" }}
         className="w-full cursor-crosshair [&_canvas]:cursor-crosshair active:cursor-grabbing active:[&_canvas]:cursor-grabbing"
       />
       {!chartReady && (

@@ -32,7 +32,7 @@ export const DEPOSIT_NETWORKS: Record<string, NetworkOption> = {
 export const COIN_NETWORK_MAP: Record<string, string[]> = {
   USDT: ["trc20", "bep20", "erc20", "sol", "arbitrum", "polygon"],
   USDC: ["erc20", "base", "sol", "arbitrum", "bep20", "polygon"],
-  BTC: ["btc", "bep20", "erc20"],
+  BTC: ["btc", "bep20"],
   ETH: ["erc20", "base", "arbitrum", "bep20"],
   SOL: ["sol", "bep20"],
   BNB: ["bep20"],

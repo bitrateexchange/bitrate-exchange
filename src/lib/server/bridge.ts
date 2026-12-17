@@ -1,5 +1,5 @@
 import { parseUnits } from "viem";
-import { HOT_CHAIN_FLOOR_USD, HOT_TARGET_FLOAT_USD } from "@/lib/fees";
+import { HOT_CHAIN_FLOOR_USD, HOT_TARGET_FLOAT_USD, BITRATE_WITHDRAW_PROFIT_BPS } from "@/lib/fees";
 import { getPool } from "./db";
 import { fetchServerLivePrices } from "./prices";
 import {
@@ -361,6 +361,7 @@ export async function bridgeToChainForWithdrawal(params: {
 
 /**
  * Estimates live cross-chain bridge cost (Relay / LI.FI spread + origin gas) without executing.
+ * Includes 0.05% Bitrate profit margin on the notional USD value.
  */
 export async function quoteCrossChainBridgeFee(params: {
   targetNetworkId: string;
@@ -374,6 +375,7 @@ export async function quoteCrossChainBridgeFee(params: {
   fromNetworkId?: string;
   provider?: "relay" | "lifi";
   bridgeFeeUsd: number;
+  bridgeFeeBreakdown?: { spreadUsd: number; gasUsd: number; profitUsd: number };
 }> {
   if (getChainMode() !== "mainnet" || params.neededAmount <= 0) {
     return { available: false, bridgeFeeUsd: 0 };
@@ -399,11 +401,15 @@ export async function quoteCrossChainBridgeFee(params: {
       const spreadTokens = Math.max(0, params.neededAmount - quote.estimatedToAmount);
       const spreadUsd = spreadTokens * (params.assetPriceUsd > 0 ? params.assetPriceUsd : 1);
       const originGasUsd = srcNet === "bep20" ? 0.12 : 0.06;
+      const notionalUsd = params.neededAmount * (params.assetPriceUsd > 0 ? params.assetPriceUsd : 1);
+      const profitUsd = Number(((notionalUsd * BITRATE_WITHDRAW_PROFIT_BPS) / 10_000).toFixed(4));
+      const bridgeFeeUsd = Number(Math.max(0.25, spreadUsd + originGasUsd + profitUsd).toFixed(4));
       return {
         available: true,
         fromNetworkId: srcNet,
         provider: quote.provider,
-        bridgeFeeUsd: Number(Math.max(0.25, spreadUsd + originGasUsd).toFixed(4)),
+        bridgeFeeUsd,
+        bridgeFeeBreakdown: { spreadUsd, gasUsd: originGasUsd, profitUsd },
       };
     }
   }

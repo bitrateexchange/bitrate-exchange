@@ -59,7 +59,7 @@ export function TradeTerminal() {
     matchOpenOrders,
   } = useWallet();
 
-  const { coins: baseCoins } = useMarketsList();
+  const { coins: baseCoins, loading: marketsLoading } = useMarketsList();
   const allTickers = useBinanceAllTickers();
   const coins = useMemo(
     () =>
@@ -1267,7 +1267,14 @@ export function TradeTerminal() {
             </div>
 
             <div className="h-64 space-y-0.5 overflow-y-auto text-[11px] tabular-nums">
-              {filteredPairs.length === 0 && dexSearching ? (
+              {marketsLoading && coins.length === 0 ? (
+                <div className="py-6 text-center text-xs text-[#848e9c]">
+                  <div className="flex items-center justify-center gap-2">
+                    <div className="h-3 w-3 animate-spin rounded-full border-2 border-[#f0b90b] border-t-transparent" />
+                    <span>Loading markets…</span>
+                  </div>
+                </div>
+              ) : filteredPairs.length === 0 && dexSearching ? (
                 <div className="py-6 text-center text-xs text-[#848e9c]">
                   Resolving token address...
                 </div>
