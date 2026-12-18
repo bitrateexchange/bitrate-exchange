@@ -49,6 +49,9 @@ export async function POST(req: NextRequest) {
       taker?: string;
       sellTokenAddress?: string;
       buyTokenAddress?: string;
+      sellDexChainId?: string;
+      buyDexChainId?: string;
+      dexChainId?: string;
       sellDecimals?: number;
     };
 
@@ -63,8 +66,16 @@ export async function POST(req: NextRequest) {
 
     // Resolve authoritative prices on server only (never fall back to client-supplied prices)
     const livePrices = await fetchServerLivePrices([
-      { symbol: sellSym, contractAddress: body.sellTokenAddress },
-      { symbol: buySym, contractAddress: body.buyTokenAddress },
+      {
+        symbol: sellSym,
+        contractAddress: body.sellTokenAddress,
+        dexChainId: body.sellDexChainId ?? body.dexChainId,
+      },
+      {
+        symbol: buySym,
+        contractAddress: body.buyTokenAddress,
+        dexChainId: body.buyDexChainId ?? body.dexChainId,
+      },
     ]);
     const sellPriceUsd =
       livePrices[sellSym] ?? (["USDT", "USDC", "DAI", "FDUSD"].includes(sellSym) ? 1 : 0);

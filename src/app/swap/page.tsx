@@ -38,6 +38,7 @@ export default function SwapPage() {
   const [customCoins, setCustomCoins] = useState<Record<string, MarketCoin>>({});
   const [fromAmount, setFromAmount] = useState("100");
   const [quote, setQuote] = useState<SwapQuote | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
   const [pickerSide, setPickerSide] = useState<"from" | "to" | null>(null);
   const [pickerSearch, setPickerSearch] = useState("");
   const [status, setStatus] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -67,29 +68,48 @@ export default function SwapPage() {
 
   // Live Swap Quote
   useEffect(() => {
-    if (!fromCoin || !toCoin) return;
+    setQuote(null);
+    if (!fromCoin || !toCoin) {
+      setQuoteLoading(false);
+      return;
+    }
     const amt = Number(fromAmount);
     if (!Number.isFinite(amt) || amt <= 0 || fromCoin.current_price <= 0 || toCoin.current_price <= 0) {
-      setQuote(null);
+      setQuoteLoading(false);
       return;
     }
     let cancelled = false;
+    setQuoteLoading(true);
     const t = setTimeout(async () => {
-      const res = await fetch("/api/quote", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sellSymbol: fromSym,
-          buySymbol: toSym,
-          sellAmount: amt,
-          sellPriceUsd: fromCoin.current_price,
-          buyPriceUsd: toCoin.current_price,
-          chainId: selectedChainId,
-          taker: address ?? undefined,
-        }),
-      });
-      if (res.ok && !cancelled) {
-        setQuote((await res.json()) as SwapQuote);
+      try {
+        const res = await fetch("/api/quote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sellSymbol: fromSym,
+            buySymbol: toSym,
+            sellAmount: amt,
+            sellPriceUsd: fromCoin.current_price,
+            buyPriceUsd: toCoin.current_price,
+            chainId: selectedChainId,
+            taker: address ?? undefined,
+            sellTokenAddress: fromCoin.contractAddress,
+            buyTokenAddress: toCoin.contractAddress,
+            sellDexChainId: fromCoin.dexChainId,
+            buyDexChainId: toCoin.dexChainId,
+          }),
+        });
+        if (!cancelled) {
+          if (res.ok) {
+            setQuote((await res.json()) as SwapQuote);
+          } else {
+            setQuote(null);
+          }
+        }
+      } catch {
+        if (!cancelled) setQuote(null);
+      } finally {
+        if (!cancelled) setQuoteLoading(false);
       }
     }, 150);
     return () => {
@@ -125,13 +145,21 @@ export default function SwapPage() {
       openWalletModal();
       return;
     }
-    if (!fromCoin || !toCoin || !quote) {
-      setStatus({ type: "err", text: "Enter a valid amount to swap." });
+    if (!fromCoin || !toCoin || quoteLoading || !quote) {
+      setStatus({ type: "err", text: quoteLoading ? "Fetching live quote, please wait..." : "Enter a valid amount to swap." });
       return;
     }
     const amt = Number(fromAmount);
     if (!Number.isFinite(amt) || amt <= 0) {
       setStatus({ type: "err", text: "Enter a valid positive amount." });
+      return;
+    }
+    if (
+      quote.sellSymbol.toUpperCase() !== fromSym ||
+      quote.buySymbol.toUpperCase() !== toSym ||
+      Math.abs(Number(quote.sellAmount) - amt) > 1e-6
+    ) {
+      setStatus({ type: "err", text: "Refreshing live quote, please retry in a moment." });
       return;
     }
     try {
@@ -144,6 +172,10 @@ export default function SwapPage() {
         priceUsd: fromCoin.current_price,
         feeUsd: quote.platformFeeUsd,
         quoteToken: quote.quoteToken,
+        coinId: fromCoin.contractAddress ? fromCoin.id : toCoin.contractAddress ? toCoin.id : undefined,
+        sellContractAddress: fromCoin.contractAddress,
+        buyContractAddress: toCoin.contractAddress,
+        dexChainId: fromCoin.dexChainId ?? toCoin.dexChainId,
       });
       setStatus({
         type: "ok",
@@ -317,7 +349,7 @@ export default function SwapPage() {
               <div className="flex flex-wrap justify-between gap-2">
                 <span className="text-[#848e9c]">Swap Fee</span>
                 <span className="font-mono text-[#0ecb81]">
-                  0.01% ({quote ? formatMoney(quote.platformFeeUsd) : "$0.00"}) • Zero Gas
+                  {((quote?.platformFeeBps ?? 8) / 100).toFixed(2)}% ({quote ? formatMoney(quote.platformFeeUsd) : "$0.00"}) • Zero Gas
                 </span>
               </div>
               <div className="flex flex-wrap justify-between gap-2">
@@ -329,9 +361,14 @@ export default function SwapPage() {
             <button
               type="button"
               onClick={handleSwap}
-              className="mt-5 w-full rounded-xl bg-[#f0b90b] py-3 text-sm font-bold text-[#0b0e11] transition hover:bg-[#fcd535] sm:py-3.5"
+              disabled={Boolean(address && (quoteLoading || !quote))}
+              className="mt-5 w-full rounded-xl bg-[#f0b90b] py-3 text-sm font-bold text-[#0b0e11] transition hover:bg-[#fcd535] disabled:cursor-not-allowed disabled:opacity-60 sm:py-3.5"
             >
-              {!address ? "Sign In with Google to Swap" : `Swap ${fromSym} → ${toSym}`}
+              {!address
+                ? "Sign In with Google to Swap"
+                : quoteLoading
+                  ? "Fetching Live Quote..."
+                  : `Swap ${fromSym} → ${toSym}`}
             </button>
           </div>
         </div>
