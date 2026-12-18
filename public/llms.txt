@@ -1,6 +1,6 @@
 # Bitrate Exchange (bitratedex.com)
 
-> Zero-KYC Crypto Spot Exchange & Instant Token Swap powered by instant Google onboarding, 0.08% spot fees, 0.05% limit maker fees, 680+ trading pairs, and live on-chain DexScreener token discovery.
+> Zero-KYC Crypto Spot Exchange & Instant Token Swap powered by instant Google onboarding, 0.08% spot, limit, and withdrawal margin fees, 680+ trading pairs, and live on-chain DexScreener token discovery.
 
 ## Overview
 Bitrate (`https://www.bitratedex.com`) is a fast, non-bureaucratic cryptocurrency spot exchange and token swap platform designed for instant onboarding and low-fee trading. Users sign in with Google in one click, receive multi-chain deposit addresses (Ethereum, BNB Smart Chain, Base, Arbitrum, Polygon, Bitcoin, Solana, TRON, XRP), and trade 680+ major coins plus any EVM or Solana contract address.
@@ -9,7 +9,7 @@ Bitrate (`https://www.bitratedex.com`) is a fast, non-bureaucratic cryptocurrenc
 - **Website:** https://www.bitratedex.com
 - **Onboarding:** Zero-KYC, instant Google Sign-In
 - **Spot / Swap Fee:** 0.08% (8 bps)
-- **Limit Order Maker Fee:** 0.05% (5 bps)
+- **Limit Order Maker Fee:** 0.08% (8 bps)
 - **Supported Networks:** Ethereum (ERC20), BNB Smart Chain (BEP20), Base, Arbitrum, Polygon, Bitcoin (BTC), Solana (SOL), TRON (TRC20), XRP Ledger
 - **Signup Reward:** 2,000 BRT (Bitrate Token, pre-launch) + 1,000 BRT per referral
 - **Custody & Security:** Turnkey MPC hot wallets (auto-payouts under $10,000), Cold Safe review for withdrawals >= $10,000, server-signed live 0x/DexScreener quotes

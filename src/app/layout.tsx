@@ -15,7 +15,7 @@ export const metadata: Metadata = {
     template: "%s | Bitrate Exchange",
   },
   description:
-    "Bitrate Exchange (bitratedex.com) is a Zero-KYC crypto spot exchange and instant token swap. Trade 680+ pairs and any 0x/Solana token with 0.08% spot fees, 0.05% limit orders, and instant Google onboarding.",
+    "Bitrate Exchange (bitratedex.com) is a Zero-KYC crypto spot exchange and instant token swap. Claim 2,000 BRT on sign up + 1,000 BRT per referral, and trade 680+ pairs with 0.08% fees.",
   keywords: [
     "Bitrate",
     "Bitrate exchange",
@@ -47,9 +47,9 @@ export const metadata: Metadata = {
     },
   },
   openGraph: {
-    title: "Bitrate Exchange — Zero-KYC Crypto Spot Exchange & Instant Swap",
+    title: "Bitrate Exchange — Get 2,000 BRT on Sign Up + 1,000 BRT per Referral",
     description:
-      "Trade 680+ pairs and any contract address with Zero KYC, 0.08% spot fees, instant Google onboarding, and multi-chain custody.",
+      "Join Bitrate Zero-KYC Crypto Exchange to get 2,000 BRT tokens on sign up and 1,000 BRT per referral. Trade 680+ pairs & any token with 0.08% fees.",
     url: "https://www.bitratedex.com",
     siteName: "Bitrate Exchange",
     type: "website",
@@ -64,9 +64,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Bitrate Exchange — Zero-KYC Crypto Spot Exchange",
+    title: "Bitrate Exchange — Get 2,000 BRT on Sign Up + 1,000 BRT per Referral",
     description:
-      "Trade 680+ pairs with Zero KYC, 0.08% spot fees, and instant Google onboarding. Claim 2,000 BRT on signup.",
+      "Join Bitrate Zero-KYC Crypto Exchange to claim 2,000 BRT tokens on sign up and earn 1,000 BRT per referral. Trade 680+ pairs with 0.08% fees.",
     images: ["/icon.png"],
   },
 };
@@ -101,8 +101,8 @@ const BITRATE_JSON_LD = {
       name: "Bitrate Crypto Spot Exchange",
       url: "https://www.bitratedex.com",
       description:
-        "Exchange cryptocurrencies instantly with 0.08% spot fees, 0.05% limit maker fees, Zero-KYC Google sign-in, and multi-chain deposits & withdrawals.",
-      feesAndCommissionsSpecification: "0.08% Spot & Swap Fee, 0.05% Limit Maker Fee",
+        "Exchange cryptocurrencies instantly with 0.08% spot, limit, and withdrawal margin fees, Zero-KYC Google sign-in, and multi-chain deposits & withdrawals.",
+      feesAndCommissionsSpecification: "0.08% Spot, Swap & Limit Fee; Live Gas + 0.08% Withdrawal Margin",
     },
     {
       "@type": "FAQPage",
@@ -120,7 +120,7 @@ const BITRATE_JSON_LD = {
           name: "What are the trading fees on Bitrate?",
           acceptedAnswer: {
             "@type": "Answer",
-            text: "Bitrate charges 0.08% for instant spot trades and swaps, and 0.05% for limit maker orders.",
+            text: "Bitrate charges a flat 0.08% fee on spot trades, swaps, limit orders, and withdrawal margin.",
           },
         },
         {

@@ -1008,7 +1008,7 @@ export async function requestAtomicWithdrawal(params: {
       effectiveProfitUsd = signed.profitUsd;
       effectiveGasAndRouteUsd = Number((signed.gasUsd + signed.routeFeeUsd).toFixed(4));
       quoteId = signed.quoteId;
-      feeNote = `Live ${shortNetName} gas+route ($${effectiveGasAndRouteUsd.toFixed(4)}) + 0.05% Bitrate margin ($${effectiveProfitUsd.toFixed(4)})`;
+      feeNote = `Live ${shortNetName} gas+route ($${effectiveGasAndRouteUsd.toFixed(4)}) + 0.08% Bitrate margin ($${effectiveProfitUsd.toFixed(4)})`;
     }
   }
 

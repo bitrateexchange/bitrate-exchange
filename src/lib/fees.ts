@@ -1,12 +1,12 @@
 export const BITDECK_SPOT_FEE_BPS = Number(process.env.NEXT_PUBLIC_FEE_BPS || "8");
 export const BITDECK_SPOT_FEE_RATE = BITDECK_SPOT_FEE_BPS / 10_000; // 0.0008 = 0.08%
 
-export const BITRATE_LIMIT_MAKER_FEE_BPS = Number(process.env.NEXT_PUBLIC_LIMIT_MAKER_FEE_BPS || "5");
-export const BITRATE_LIMIT_MAKER_FEE_RATE = BITRATE_LIMIT_MAKER_FEE_BPS / 10_000; // 0.0005 = 0.05%
+export const BITRATE_LIMIT_MAKER_FEE_BPS = Number(process.env.NEXT_PUBLIC_LIMIT_MAKER_FEE_BPS || "8");
+export const BITRATE_LIMIT_MAKER_FEE_RATE = BITRATE_LIMIT_MAKER_FEE_BPS / 10_000; // 0.0008 = 0.08%
 
-// Withdrawal profit margin: 0.05% on top of live gas + route fees
-export const BITRATE_WITHDRAW_PROFIT_BPS = Number(process.env.NEXT_PUBLIC_WITHDRAW_PROFIT_BPS || "5");
-export const BITRATE_WITHDRAW_PROFIT_RATE = BITRATE_WITHDRAW_PROFIT_BPS / 10_000; // 0.0005 = 0.05%
+// Withdrawal profit margin: 0.08% on top of live gas + route fees
+export const BITRATE_WITHDRAW_PROFIT_BPS = Number(process.env.NEXT_PUBLIC_WITHDRAW_PROFIT_BPS || "8");
+export const BITRATE_WITHDRAW_PROFIT_RATE = BITRATE_WITHDRAW_PROFIT_BPS / 10_000; // 0.0008 = 0.08%
 
 export const MIN_DEPOSIT_USD = 5;
 export const MIN_WITHDRAW_USD = 5;
@@ -191,8 +191,8 @@ export function computeFixedWithdrawFee(params: {
 }
 
 /**
- * Computes transparent live withdrawal fee = live network gas + cross-chain/DEX route cost + 0.05% Bitrate profit.
- * The 0.05% profit is on the NOTIONAL USD value (amount * price), ensuring Bitrate makes margin on every withdrawal.
+ * Computes transparent live withdrawal fee = live network gas + cross-chain/DEX route cost + 0.08% Bitrate profit.
+ * The 0.08% profit is on the NOTIONAL USD value (amount * price), ensuring Bitrate makes margin on every withdrawal.
  */
 export function computeDynamicWithdrawFee(params: {
   symbol: string;
@@ -229,7 +229,7 @@ export function computeDynamicWithdrawFee(params: {
   const gasUsd = Number(Math.max(0.01, params.liveNetworkGasUsd).toFixed(4));
   const routeFeeUsd = Number(Math.max(0, params.routeFeeUsd ?? 0).toFixed(4));
   
-  // 0.05% profit on NOTIONAL USD value (amount * price) - this is Bitrate's margin
+  // 0.08% profit on NOTIONAL USD value (amount * price) - this is Bitrate's margin
   const profitUsd = Number(((notionalUsd * BITRATE_WITHDRAW_PROFIT_BPS) / 10_000).toFixed(4));
   const totalFeeUsd = Number((gasUsd + routeFeeUsd + profitUsd).toFixed(4));
   const feeToken =
