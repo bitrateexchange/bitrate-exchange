@@ -176,6 +176,11 @@ const SCHEMA_STATEMENTS = [
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (network_id, symbol)
   )`,
+  `CREATE TABLE IF NOT EXISTS rate_limits (
+    key TEXT PRIMARY KEY,
+    count INTEGER NOT NULL DEFAULT 1,
+    reset_at TIMESTAMPTZ NOT NULL
+  )`,
   `ALTER TABLE trades ADD COLUMN IF NOT EXISTS quote_id TEXT`,
 ];
 

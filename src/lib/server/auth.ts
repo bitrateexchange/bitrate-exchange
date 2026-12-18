@@ -12,11 +12,12 @@ export interface SessionPayload {
 }
 
 function getSessionSecret(): string {
-  return (
-    process.env.SESSION_SECRET ||
-    process.env.EXCHANGE_MASTER_SECRET ||
-    "bitrate-dev-session-secret-change-in-prod"
-  );
+  const secret = process.env.SESSION_SECRET?.trim() || process.env.EXCHANGE_MASTER_SECRET?.trim();
+  if (secret) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("SESSION_SECRET must be configured in production.");
+  }
+  return "bitrate-dev-session-secret-change-in-prod";
 }
 
 export function signSessionToken(payload: Omit<SessionPayload, "exp">): string {

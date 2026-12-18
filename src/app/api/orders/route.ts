@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "@/lib/server/auth";
 import { isDatabaseConfigured } from "@/lib/server/db";
 import { cancelAtomicLimitOrder, placeAtomicLimitOrder } from "@/lib/server/ledger";
+import { checkRateLimit } from "@/lib/server/rate-limit";
 
 export async function POST(req: NextRequest) {
   try {
@@ -15,6 +16,18 @@ export async function POST(req: NextRequest) {
     const session = await getServerSession();
     if (!session) {
       return NextResponse.json({ error: "Sign in with Google first." }, { status: 401 });
+    }
+
+    const rl = await checkRateLimit({
+      key: `orders:${session.uid}`,
+      limit: 30,
+      windowSeconds: 60,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Too many limit orders. Retry in ${rl.retryAfterSeconds}s.` },
+        { status: 429 }
+      );
     }
 
     const body = (await req.json()) as {

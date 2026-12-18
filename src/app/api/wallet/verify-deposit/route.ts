@@ -11,6 +11,7 @@ import {
   discoverXrpDeposits,
 } from "@/lib/server/non-evm";
 import { fetchServerLivePrices } from "@/lib/server/prices";
+import { checkRateLimit } from "@/lib/server/rate-limit";
 import { getChainMode, getEvmRuntimeConfig } from "@/lib/server/turnkey";
 
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
@@ -92,6 +93,18 @@ export async function POST(req: NextRequest) {
     const session = await getServerSession();
     if (!session) {
       return NextResponse.json({ error: "Sign in with Google required." }, { status: 401 });
+    }
+
+    const rl = await checkRateLimit({
+      key: `verifydep:${session.uid}`,
+      limit: 12,
+      windowSeconds: 60,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Too many deposit verification checks. Retry in ${rl.retryAfterSeconds}s.` },
+        { status: 429 }
+      );
     }
 
     const body = (await req.json()) as {

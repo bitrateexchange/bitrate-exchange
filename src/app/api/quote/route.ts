@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { BITDECK_SPOT_FEE_BPS } from "@/lib/fees";
 import { fetchServerLivePrices } from "@/lib/server/prices";
 import { signSwapQuote } from "@/lib/server/quote-signer";
+import { checkRateLimit, getClientIp } from "@/lib/server/rate-limit";
 import { getChainMode, getEvmRuntimeConfig, ZEROX_NATIVE_SENTINEL } from "@/lib/server/turnkey";
 import type { SwapQuote } from "@/lib/types";
 
@@ -26,6 +27,18 @@ const CHAIN_ID_TO_NET: Record<number, string> = {
 
 export async function POST(req: NextRequest) {
   try {
+    const rl = await checkRateLimit({
+      key: `quote:${getClientIp(req)}`,
+      limit: 60,
+      windowSeconds: 60,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Rate limit exceeded. Retry in ${rl.retryAfterSeconds}s.` },
+        { status: 429 }
+      );
+    }
+
     const body = (await req.json()) as {
       sellSymbol: string;
       buySymbol: string;
@@ -48,14 +61,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid swap amount or asset symbol." }, { status: 400 });
     }
 
-    // Resolve authoritative prices on server first so tampered client prices cannot skew output
+    // Resolve authoritative prices on server only (never fall back to client-supplied prices)
     const livePrices = await fetchServerLivePrices([{ symbol: sellSym }, { symbol: buySym }]);
     const sellPriceUsd =
-      livePrices[sellSym] ??
-      (["USDT", "USDC", "DAI", "FDUSD"].includes(sellSym) ? 1 : Number(body.sellPriceUsd) || 0);
+      livePrices[sellSym] ?? (["USDT", "USDC", "DAI", "FDUSD"].includes(sellSym) ? 1 : 0);
     const buyPriceUsd =
-      livePrices[buySym] ??
-      (["USDT", "USDC", "DAI", "FDUSD"].includes(buySym) ? 1 : Number(body.buyPriceUsd) || 0);
+      livePrices[buySym] ?? (["USDT", "USDC", "DAI", "FDUSD"].includes(buySym) ? 1 : 0);
 
     if (sellPriceUsd <= 0 || buyPriceUsd <= 0) {
       return NextResponse.json({ error: "Unable to resolve live asset price." }, { status: 400 });

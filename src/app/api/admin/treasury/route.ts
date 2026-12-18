@@ -16,6 +16,7 @@ import {
   updateWithdrawalStatus,
 } from "@/lib/server/ledger";
 import { fetchServerLivePrices } from "@/lib/server/prices";
+import { checkRateLimit, getClientIp } from "@/lib/server/rate-limit";
 
 const ADMIN_COOKIE_NAME = "bitrate_admin_session";
 const ADMIN_SESSION_TTL_SEC = 60 * 60 * 8; // 8 hours
@@ -130,6 +131,17 @@ export async function POST(req: NextRequest) {
     }
 
     if (body.action === "login") {
+      const rl = await checkRateLimit({
+        key: `adminlogin:${getClientIp(req)}`,
+        limit: 5,
+        windowSeconds: 900,
+      });
+      if (!rl.allowed) {
+        return NextResponse.json(
+          { error: `Too many admin login attempts. Retry in ${Math.ceil(rl.retryAfterSeconds / 60)} min.` },
+          { status: 429 }
+        );
+      }
       const supplied = (body.secret || "").trim();
       if (!supplied || !safeEquals(supplied, adminSecret)) {
         return NextResponse.json({ error: "Invalid Admin Treasury secret." }, { status: 401 });

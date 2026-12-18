@@ -3,6 +3,7 @@ import { getServerSession } from "@/lib/server/auth";
 import { isDatabaseConfigured } from "@/lib/server/db";
 import { runAutoHedger } from "@/lib/server/hedger";
 import { executeAtomicSpotTrade } from "@/lib/server/ledger";
+import { checkRateLimit } from "@/lib/server/rate-limit";
 import { getChainMode, isTurnkeyHotSignerReady } from "@/lib/server/turnkey";
 
 export async function POST(req: NextRequest) {
@@ -17,6 +18,18 @@ export async function POST(req: NextRequest) {
     const session = await getServerSession();
     if (!session) {
       return NextResponse.json({ error: "Sign in with Google to trade." }, { status: 401 });
+    }
+
+    const rl = await checkRateLimit({
+      key: `trade:${session.uid}`,
+      limit: 30,
+      windowSeconds: 60,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Too many trades. Retry in ${rl.retryAfterSeconds}s.` },
+        { status: 429 }
+      );
     }
 
     const body = (await req.json()) as {

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "@/lib/server/auth";
 import { isDatabaseConfigured } from "@/lib/server/db";
 import { requestAtomicWithdrawal } from "@/lib/server/ledger";
+import { checkRateLimit } from "@/lib/server/rate-limit";
 
 export async function POST(req: NextRequest) {
   try {
@@ -15,6 +16,18 @@ export async function POST(req: NextRequest) {
     const session = await getServerSession();
     if (!session) {
       return NextResponse.json({ error: "Sign in with Google to withdraw." }, { status: 401 });
+    }
+
+    const rl = await checkRateLimit({
+      key: `withdraw:${session.uid}`,
+      limit: 5,
+      windowSeconds: 3600,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Withdrawal cooldown active (max 5/hour). Retry in ${Math.ceil(rl.retryAfterSeconds / 60)} min.` },
+        { status: 429 }
+      );
     }
 
     const body = (await req.json()) as {

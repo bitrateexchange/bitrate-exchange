@@ -24,7 +24,13 @@ export async function POST(req: NextRequest) {
     let verifiedName = (body.name || "").trim();
     let picture = body.picture;
 
-    if (process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() && body.credential) {
+    if (process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() || process.env.NODE_ENV === "production") {
+      if (!body.credential) {
+        return NextResponse.json(
+          { error: "Google OAuth credential is required." },
+          { status: 401 }
+        );
+      }
       const verified = await verifyGoogleCredential(body.credential);
       if (!verified) {
         return NextResponse.json({ error: "Invalid Google credential." }, { status: 401 });

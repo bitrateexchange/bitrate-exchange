@@ -91,6 +91,36 @@ async function applyBalanceDelta(
     note?: string;
   }
 ): Promise<number> {
+  if (!Number.isFinite(params.delta)) {
+    throw new Error("Invalid ledger amount.");
+  }
+  const debitTypes = new Set([
+    "LIMIT_LOCK",
+    "WITHDRAW_DEBIT",
+    "TREASURY_PROFIT_SWEEP",
+    "TRADE_BUY_SELL",
+    "TRADE_SELL_SELL",
+    "TRADE_SWAP_SELL",
+  ]);
+  const creditTypes = new Set([
+    "DEPOSIT",
+    "SIGNUP_BONUS",
+    "REFERRAL_BONUS",
+    "LIMIT_UNLOCK",
+    "WITHDRAW_FEE",
+    "WITHDRAW_REFUND",
+    "FEE_TREASURY",
+    "TRADE_BUY_BUY",
+    "TRADE_SELL_BUY",
+    "TRADE_SWAP_BUY",
+  ]);
+  if (debitTypes.has(params.entryType) && params.delta >= 0) {
+    throw new Error(`Invalid debit delta for ${params.entryType}.`);
+  }
+  if (creditTypes.has(params.entryType) && params.delta < 0) {
+    throw new Error(`Invalid credit delta for ${params.entryType}.`);
+  }
+
   const sym = params.symbol.toUpperCase();
 
   await client.query(
@@ -564,28 +594,21 @@ export async function executeAtomicSpotTrade(params: {
     dexCostUsd = signed.dexCostUsd;
     quoteId = signed.quoteId;
   } else {
-    // Recompute server-side from authoritative market prices (never trust client feeUsd or inflated buyAmount)
+    // Recompute server-side from authoritative market prices (NEVER trust client buyAmount or priceUsd)
     const livePrices = await fetchServerLivePrices([{ symbol: sellKey }, { symbol: buyKey }]);
     const sellPx =
-      livePrices[sellKey] ?? (["USDT", "USDC", "DAI", "FDUSD"].includes(sellKey) ? 1 : params.priceUsd);
+      livePrices[sellKey] ?? (["USDT", "USDC", "DAI", "FDUSD"].includes(sellKey) ? 1 : 0);
     const buyPx =
       livePrices[buyKey] ?? (["USDT", "USDC", "DAI", "FDUSD"].includes(buyKey) ? 1 : 0);
 
-    if (sellPx > 0 && buyPx > 0) {
-      const notionalUsd = params.sellAmount * sellPx;
-      authoritativeFeeUsd = Number((notionalUsd * BITDECK_SPOT_FEE_RATE).toFixed(6));
-      const netUsd = Math.max(0, notionalUsd - authoritativeFeeUsd);
-      authoritativeBuyAmount = Number((netUsd / buyPx).toFixed(8));
-      authoritativePriceUsd = sellPx;
-    } else {
-      if (!Number.isFinite(params.buyAmount) || params.buyAmount <= 0) {
-        throw new Error("Invalid output amount.");
-      }
-      authoritativePriceUsd = sellPx > 0 ? sellPx : params.priceUsd;
-      const notionalUsd = params.sellAmount * authoritativePriceUsd;
-      authoritativeFeeUsd = Number((notionalUsd * BITDECK_SPOT_FEE_RATE).toFixed(6));
-      authoritativeBuyAmount = params.buyAmount;
+    if (!(sellPx > 0 && buyPx > 0)) {
+      throw new Error("Live market price unavailable for this pair. Fetch a signed quote and retry.");
     }
+    const notionalUsd = params.sellAmount * sellPx;
+    authoritativeFeeUsd = Number((notionalUsd * BITDECK_SPOT_FEE_RATE).toFixed(6));
+    const netUsd = Math.max(0, notionalUsd - authoritativeFeeUsd);
+    authoritativeBuyAmount = Number((netUsd / buyPx).toFixed(8));
+    authoritativePriceUsd = sellPx;
   }
 
   if (!Number.isFinite(authoritativeBuyAmount) || authoritativeBuyAmount <= 0) {
@@ -699,9 +722,33 @@ export async function placeAtomicLimitOrder(params: {
   if (sym === "BRT") {
     throw new Error("BRT (Bitrate Token) is a pre-launch reward ($0.00). Limit orders open at official TGE launch.");
   }
+  if (params.side !== "BUY" && params.side !== "SELL") {
+    throw new Error("Invalid limit order side.");
+  }
+  if (
+    !Number.isFinite(params.limitPriceUsd) ||
+    params.limitPriceUsd <= 0 ||
+    !Number.isFinite(params.amountUsdt) ||
+    params.amountUsdt <= 0 ||
+    !Number.isFinite(params.tokenAmount) ||
+    params.tokenAmount <= 0
+  ) {
+    throw new Error("Limit order price and amounts must be positive numbers.");
+  }
+  if (params.amountUsdt < MIN_DEPOSIT_USD) {
+    throw new Error(`Minimum limit order size is $${MIN_DEPOSIT_USD}.00 USD.`);
+  }
   const orderId = `lim_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
   return withTransaction(async (client) => {
+    const openCountRes = await client.query<{ cnt: string }>(
+      `SELECT COUNT(*)::text AS cnt FROM limit_orders WHERE uid = $1 AND status = 'open'`,
+      [params.uid]
+    );
+    if (Number(openCountRes.rows[0]?.cnt ?? 0) >= 50) {
+      throw new Error("Maximum of 50 open limit orders reached. Cancel an existing order first.");
+    }
+
     const lockSym = params.side === "BUY" ? "USDT" : sym;
     const lockAmt = params.side === "BUY" ? params.amountUsdt : params.tokenAmount;
 

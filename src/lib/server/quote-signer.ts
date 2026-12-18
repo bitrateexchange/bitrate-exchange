@@ -28,11 +28,12 @@ export interface SignedWithdrawQuotePayload {
 }
 
 function getQuoteSecret(): string {
-  return (
-    process.env.SESSION_SECRET?.trim() ||
-    process.env.EXCHANGE_MASTER_SECRET?.trim() ||
-    "bitrate-dev-quote-secret-rotate"
-  );
+  const secret = process.env.SESSION_SECRET?.trim() || process.env.EXCHANGE_MASTER_SECRET?.trim();
+  if (secret) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("SESSION_SECRET must be configured in production.");
+  }
+  return "bitrate-dev-quote-secret-rotate";
 }
 
 function signHmacPayload(prefix: string, payload: unknown): string {
