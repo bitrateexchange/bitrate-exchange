@@ -12,6 +12,7 @@ export const MIN_DEPOSIT_USD = 5;
 export const MIN_WITHDRAW_USD = 5;
 export const HOT_MPC_AUTO_LIMIT_USD = 10_000;
 export const BRT_SIGNUP_BONUS = 2000;
+export const BRT_REFERRAL_BONUS = 1000;
 
 // Treasury Watermarks & Hedger Thresholds (override via env for larger scale)
 export const HOT_LOW_WATERMARK_USD = Number(process.env.HOT_LOW_WATERMARK_USD || "1000");

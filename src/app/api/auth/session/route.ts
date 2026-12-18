@@ -55,6 +55,7 @@ export async function POST(req: NextRequest) {
       experienceLevel?: ExperienceLevel;
       picture?: string;
       ifExistsOnly?: boolean;
+      referredByUid?: string;
     };
 
     const googleClientConfigured = Boolean(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim());
@@ -111,30 +112,34 @@ export async function POST(req: NextRequest) {
             trades: snapshot.trades,
             limitOrders: snapshot.limitOrders,
             transfers: snapshot.transfers,
+            referralStats: snapshot.referralStats,
           });
           res.cookies.set(buildSessionCookieHeader(token));
           return res;
         }
       }
 
-      const { brtBonusAwarded, ...profile } = await upsertExchangeUser({
+      const { brtBonusAwarded, referralBonusAwarded, ...profile } = await upsertExchangeUser({
         email,
         name,
         age: body.age,
         experienceLevel: body.experienceLevel,
         picture,
+        referredByUid: body.referredByUid,
       });
       const snapshot = await getUserSnapshotByUid(profile.uid);
       const token = signSessionToken({ uid: profile.uid, email: profile.email });
       const res = NextResponse.json({
         authenticated: true,
         brtBonusAwarded,
+        referralBonusAwarded,
         persistence: "neon-postgres",
         user: profile,
         balances: snapshot.balances,
         trades: snapshot.trades,
         limitOrders: snapshot.limitOrders,
         transfers: snapshot.transfers,
+        referralStats: snapshot.referralStats,
       });
       res.cookies.set(buildSessionCookieHeader(token));
       return res;

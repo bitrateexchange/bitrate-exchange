@@ -1,14 +1,35 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Coins, Gift, Lock, Rocket, ShieldCheck, Sparkles } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  Coins,
+  Copy,
+  Gift,
+  Link2,
+  Lock,
+  Rocket,
+  ShieldCheck,
+  Sparkles,
+  Users,
+} from "lucide-react";
 import { useWallet } from "@/components/WalletContext";
-import { BRT_SIGNUP_BONUS } from "@/lib/fees";
+import { BRT_REFERRAL_BONUS, BRT_SIGNUP_BONUS } from "@/lib/fees";
 
 export default function BrtTokenPage() {
-  const { account, sandboxBalances, openWalletModal } = useWallet();
+  const { account, sandboxBalances, referralStats, openWalletModal } = useWallet();
+  const [copiedRef, setCopiedRef] = useState(false);
   const brtBalance = sandboxBalances.BRT ?? 0;
+  const referralUrl = account ? `https://www.bitratedex.com/?ref=${account.uid}` : "";
+
+  const handleCopyReferral = async () => {
+    if (!referralUrl) return;
+    await navigator.clipboard.writeText(referralUrl);
+    setCopiedRef(true);
+    setTimeout(() => setCopiedRef(false), 2000);
+  };
 
   return (
     <div className="mx-auto max-w-[1100px] space-y-8 py-6 sm:py-10">
@@ -95,6 +116,94 @@ export default function BrtTokenPage() {
                 <span className="text-amber-300">Locked until TGE</span>
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Bitrate Link-Based Referral Program */}
+      <section className="rounded-2xl border border-[#f0b90b]/40 bg-[#181a20] p-6 sm:p-8">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="max-w-2xl space-y-3">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#0ecb81]/40 bg-[#0ecb81]/10 px-3 py-1 text-xs font-semibold text-[#0ecb81]">
+              <Users className="h-3.5 w-3.5" /> Bitrate Referral Program • Link-Based
+            </div>
+            <h2 className="text-2xl font-extrabold text-[#eaecef]">
+              Invite Friends & Earn{" "}
+              <span className="text-[#f0b90b]">+{BRT_REFERRAL_BONUS.toLocaleString()} BRT</span> Per
+              Signup
+            </h2>
+            <p className="text-xs leading-relaxed text-[#848e9c] sm:text-sm">
+              Share your personal referral link below—no manual referral code typing required. When a
+              friend opens your link and creates their Bitrate account with Google, your friend
+              receives <strong className="text-[#eaecef]">{BRT_SIGNUP_BONUS.toLocaleString()} BRT</strong>{" "}
+              immediately and you earn{" "}
+              <strong className="text-[#f0b90b]">+{BRT_REFERRAL_BONUS.toLocaleString()} BRT</strong>{" "}
+              automatically.
+            </p>
+          </div>
+
+          <div className="w-full shrink-0 rounded-xl border border-[#2b3139] bg-[#0b0e11] p-4 lg:w-96">
+            {account ? (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="flex items-center gap-1.5 text-[#848e9c]">
+                    <Link2 className="h-3.5 w-3.5 text-[#f0b90b]" /> Your Referral Link
+                  </span>
+                  <span className="font-mono text-[11px] text-[#0ecb81]">UID {account.uid}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={referralUrl}
+                    aria-label="Your Bitrate referral link"
+                    className="min-w-0 flex-1 rounded-lg border border-[#2b3139] bg-[#181a20] px-3 py-2 font-mono text-xs text-[#eaecef] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCopyReferral}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#f0b90b] px-3.5 py-2 text-xs font-bold text-[#0b0e11] transition hover:bg-[#fcd535]"
+                  >
+                    {copiedRef ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" /> Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" /> Copy
+                      </>
+                    )}
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
+                  <div className="rounded-lg border border-[#2b3139] bg-[#181a20] px-3 py-2">
+                    <div className="text-[11px] text-[#848e9c]">Friends Referred</div>
+                    <div className="font-mono text-sm font-bold text-[#eaecef]">
+                      {referralStats.referralCount}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[#2b3139] bg-[#181a20] px-3 py-2">
+                    <div className="text-[11px] text-[#848e9c]">Referral BRT Earned</div>
+                    <div className="font-mono text-sm font-bold text-[#0ecb81]">
+                      +{referralStats.totalEarnedBrt.toLocaleString()} BRT
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 text-center">
+                <div className="text-xs text-[#848e9c]">
+                  Sign in with Google to generate your instant personal referral link.
+                </div>
+                <button
+                  type="button"
+                  onClick={openWalletModal}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#f0b90b] px-4 py-2.5 text-xs font-bold text-[#0b0e11] transition hover:bg-[#fcd535]"
+                >
+                  Sign In to Get Your Link <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </section>

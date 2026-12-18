@@ -48,6 +48,7 @@ interface WalletContextValue {
   trades: TradeRecord[];
   limitOrders: LimitOrder[];
   transfers: TransferRecord[];
+  referralStats: { referralCount: number; totalEarnedBrt: number };
   isWalletModalOpen: boolean;
   openWalletModal: () => void;
   closeWalletModal: () => void;
@@ -110,6 +111,7 @@ const BALANCES_STORAGE_KEY = "bitdeck_spot_balances_v2";
 const TRADES_STORAGE_KEY = "apexdex_trade_history_v1";
 const LIMIT_ORDERS_KEY = "apexdex_limit_orders_v1";
 const TRANSFERS_STORAGE_KEY = "apexdex_transfers_v1";
+const REFERRAL_UID_STORAGE_KEY = "bitrate_ref_uid_v1";
 
 const WalletContext = createContext<WalletContextValue | null>(null);
 
@@ -133,6 +135,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [trades, setTrades] = useState<TradeRecord[]>([]);
   const [limitOrders, setLimitOrders] = useState<LimitOrder[]>([]);
   const [transfers, setTransfers] = useState<TransferRecord[]>([]);
+  const [referralStats, setReferralStats] = useState<{
+    referralCount: number;
+    totalEarnedBrt: number;
+  }>({ referralCount: 0, totalEarnedBrt: 0 });
   const [showBrtWelcomeModal, setShowBrtWelcomeModal] = useState(false);
 
   const persist = <T,>(
@@ -222,6 +228,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         trades?: TradeRecord[];
         limitOrders?: LimitOrder[];
         transfers?: TransferRecord[];
+        referralStats?: { referralCount: number; totalEarnedBrt: number };
       };
 
       if (data.persistence === "neon-postgres") {
@@ -232,6 +239,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           setTrades(data.trades ?? []);
           setLimitOrders(data.limitOrders ?? []);
           setTransfers(data.transfers ?? []);
+          setReferralStats(data.referralStats ?? { referralCount: 0, totalEarnedBrt: 0 });
           cacheNeonSnapshot({
             user: data.user,
             balances: data.balances,
@@ -245,6 +253,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           setTrades([]);
           setLimitOrders([]);
           setTransfers([]);
+          setReferralStats({ referralCount: 0, totalEarnedBrt: 0 });
           clearCachedSnapshot();
         }
         return;
@@ -263,6 +272,23 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     loadLocalFallback();
     void refreshAccountSnapshot();
   }, [loadLocalFallback, refreshAccountSnapshot]);
+
+  // Capture ?ref=<uid> from any referral link automatically (no manual code entry)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const ref = params.get("ref")?.trim();
+    if (ref && /^[0-9]{4,16}$/.test(ref)) {
+      try {
+        window.localStorage.setItem(REFERRAL_UID_STORAGE_KEY, ref);
+      } catch {
+        // Ignore storage errors
+      }
+      if (!isAuthChecking && !account) {
+        setIsWalletModalOpen(true);
+      }
+    }
+  }, [account, isAuthChecking]);
 
   const address = account?.depositAddress ?? null;
 
@@ -340,6 +366,15 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       experienceLevel?: ExperienceLevel;
       picture?: string;
     }) => {
+      let referredByUid: string | undefined;
+      if (typeof window !== "undefined") {
+        try {
+          referredByUid = window.localStorage.getItem(REFERRAL_UID_STORAGE_KEY)?.trim() || undefined;
+        } catch {
+          // Ignore
+        }
+      }
+
       const res = await fetch("/api/auth/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -350,6 +385,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           age: params.age,
           experienceLevel: params.experienceLevel,
           picture: params.picture,
+          referredByUid,
         }),
       });
 
@@ -362,10 +398,19 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         trades?: TradeRecord[];
         limitOrders?: LimitOrder[];
         transfers?: TransferRecord[];
+        referralStats?: { referralCount: number; totalEarnedBrt: number };
       };
 
       if (!res.ok || !data.user) {
         throw new Error(data.error || "Failed to sign in and create exchange account.");
+      }
+
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.removeItem(REFERRAL_UID_STORAGE_KEY);
+        } catch {
+          // Ignore
+        }
       }
 
       if (data.persistence === "neon-postgres") {
@@ -375,6 +420,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         setTrades(data.trades ?? []);
         setLimitOrders(data.limitOrders ?? []);
         setTransfers(data.transfers ?? []);
+        setReferralStats(data.referralStats ?? { referralCount: 0, totalEarnedBrt: 0 });
         setIsAuthChecking(false);
         cacheNeonSnapshot({
           user: data.user,
@@ -867,6 +913,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     trades,
     limitOrders,
     transfers,
+    referralStats,
     isWalletModalOpen,
     openWalletModal: () => setIsWalletModalOpen(true),
     closeWalletModal: () => setIsWalletModalOpen(false),

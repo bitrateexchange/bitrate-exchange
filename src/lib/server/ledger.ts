@@ -8,6 +8,7 @@ import {
 import {
   BITDECK_SPOT_FEE_RATE,
   BITRATE_LIMIT_MAKER_FEE_RATE,
+  BRT_REFERRAL_BONUS,
   BRT_SIGNUP_BONUS,
   computeFixedWithdrawFee,
   DIRECT_COLD_SWEEP_THRESHOLD_USD,
@@ -158,13 +159,55 @@ export async function grantSignupBrtBonusOnce(uid: string): Promise<boolean> {
   });
 }
 
+export async function grantReferralBrtBonusOnce(params: {
+  referrerUid: string;
+  referredUid: string;
+}): Promise<boolean> {
+  const refUid = params.referrerUid.trim();
+  const newUid = params.referredUid.trim();
+  if (!refUid || !newUid || refUid === newUid) return false;
+
+  return withTransaction(async (client) => {
+    const referrerExists = await client.query<{ uid: string }>(
+      `SELECT uid FROM users WHERE uid = $1 LIMIT 1`,
+      [refUid]
+    );
+    if (referrerExists.rows.length === 0) return false;
+
+    const inserted = await client.query<{ id: number }>(
+      `INSERT INTO referrals (referrer_uid, referred_uid, reward_brt)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (referred_uid) DO NOTHING
+       RETURNING id`,
+      [refUid, newUid, BRT_REFERRAL_BONUS]
+    );
+    if (inserted.rows.length === 0) return false;
+
+    await client.query(
+      `UPDATE users SET referred_by_uid = $1 WHERE uid = $2 AND referred_by_uid IS NULL`,
+      [refUid, newUid]
+    );
+
+    await applyBalanceDelta(client, {
+      uid: refUid,
+      symbol: "BRT",
+      delta: BRT_REFERRAL_BONUS,
+      entryType: "REFERRAL_BONUS",
+      referenceId: `ref_brt_${newUid}`,
+      note: `Referral reward: +${BRT_REFERRAL_BONUS.toLocaleString()} BRT for inviting user ${newUid}`,
+    });
+    return true;
+  });
+}
+
 export async function upsertExchangeUser(params: {
   email: string;
   name?: string;
   age?: number;
   experienceLevel?: ExperienceLevel;
   picture?: string;
-}): Promise<DbUserProfile & { brtBonusAwarded: boolean }> {
+  referredByUid?: string;
+}): Promise<DbUserProfile & { brtBonusAwarded: boolean; referralBonusAwarded: boolean }> {
   await ensureSchema();
   const pool = getPool();
   const email = params.email.trim().toLowerCase();
@@ -248,6 +291,13 @@ export async function upsertExchangeUser(params: {
   }
 
   const brtBonusAwarded = await grantSignupBrtBonusOnce(row.uid);
+  const referralBonusAwarded =
+    brtBonusAwarded && params.referredByUid
+      ? await grantReferralBrtBonusOnce({
+          referrerUid: params.referredByUid,
+          referredUid: row.uid,
+        }).catch(() => false)
+      : false;
 
   return {
     uid: row.uid,
@@ -267,6 +317,7 @@ export async function upsertExchangeUser(params: {
     },
     signedInAt: new Date(row.created_at).getTime(),
     brtBonusAwarded,
+    referralBonusAwarded,
   };
 }
 
@@ -276,6 +327,7 @@ export async function getUserSnapshotByUid(uid: string): Promise<{
   trades: TradeRecord[];
   limitOrders: LimitOrder[];
   transfers: import("@/lib/types").TransferRecord[];
+  referralStats: { referralCount: number; totalEarnedBrt: number };
 }> {
   await ensureSchema();
   const pool = getPool();
@@ -297,11 +349,18 @@ export async function getUserSnapshotByUid(uid: string): Promise<{
   }>(`SELECT * FROM users WHERE uid = $1`, [uid]);
 
   if (userRes.rows.length === 0) {
-    return { user: null, balances: {}, trades: [], limitOrders: [], transfers: [] };
+    return {
+      user: null,
+      balances: {},
+      trades: [],
+      limitOrders: [],
+      transfers: [],
+      referralStats: { referralCount: 0, totalEarnedBrt: 0 },
+    };
   }
 
   const row = userRes.rows[0];
-  const [balRes, tradeRes, orderRes, depRes, wdRes] = await Promise.all([
+  const [balRes, tradeRes, orderRes, depRes, wdRes, refRes] = await Promise.all([
     pool.query<{ symbol: string; balance: string }>(
       `SELECT symbol, balance FROM spot_balances WHERE uid = $1 AND balance > 0`,
       [uid]
@@ -355,6 +414,12 @@ export async function getUserSnapshotByUid(uid: string): Promise<{
       status: string;
       created_at: Date;
     }>(`SELECT id, symbol, network_id, to_address, amount, fee_amount, fee_usd, custody_tier, tx_hash, status, created_at FROM withdrawals WHERE uid = $1 ORDER BY created_at DESC LIMIT 50`, [uid]),
+    pool.query<{ ref_count: string; total_brt: string }>(
+      `SELECT COUNT(*)::text AS ref_count, COALESCE(SUM(reward_brt), 0)::text AS total_brt
+       FROM referrals
+       WHERE referrer_uid = $1`,
+      [uid]
+    ),
   ]);
 
   const getOriginAddressForNetwork = (networkId: string) => {
@@ -447,6 +512,10 @@ export async function getUserSnapshotByUid(uid: string): Promise<{
       status: o.status,
     })),
     transfers,
+    referralStats: {
+      referralCount: Number(refRes.rows[0]?.ref_count ?? 0),
+      totalEarnedBrt: Number(refRes.rows[0]?.total_brt ?? 0),
+    },
   };
 }
 
