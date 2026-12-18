@@ -318,12 +318,9 @@ export function WalletModal() {
   }, [account, googleClientId, googleProfile, isWalletModalOpen]);
 
   const withdrawableAssets = useMemo(() => {
-    const nonBrt = Object.keys(sandboxBalances).filter(
-      (sym) => sym.toUpperCase() !== "BRT" && (sandboxBalances[sym] ?? 0) > 0
+    return Object.keys(sandboxBalances).filter(
+      (sym) => sym.toUpperCase() !== "BRT" && (sandboxBalances[sym] ?? 0) > 0.000001
     );
-    if (nonBrt.length > 0) return nonBrt;
-    const anyNonBrt = Object.keys(sandboxBalances).filter((sym) => sym.toUpperCase() !== "BRT");
-    return anyNonBrt.length > 0 ? anyNonBrt : ["USDT"];
   }, [sandboxBalances]);
 
   useEffect(() => {
@@ -1043,6 +1040,24 @@ export function WalletModal() {
 
           {/* WITHDRAW CRYPTO TAB */}
           {account && tab === "withdraw" && (
+            withdrawableAssets.length === 0 ? (
+              <div className="rounded-xl border border-[#2b3139] bg-[#0b0e11] p-6 text-center space-y-3">
+                <p className="text-sm font-semibold text-[#eaecef]">No Available Balance to Send</p>
+                <p className="text-xs text-[#848e9c]">
+                  Deposit crypto or swap into an asset before initiating a withdrawal.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab("deposit");
+                    setError(null);
+                  }}
+                  className="inline-flex items-center justify-center rounded-lg bg-[#f0b90b] px-4 py-2 text-xs font-bold text-[#0b0e11] hover:bg-[#fcd535]"
+                >
+                  Go to Receive Crypto
+                </button>
+              </div>
+            ) : (
             <form onSubmit={handleWithdraw} className="space-y-3.5">
               <div>
                 <label className="mb-1 block text-xs text-[#848e9c]">Asset</label>
@@ -1182,6 +1197,7 @@ export function WalletModal() {
                 {busy ? "Submitting..." : "Send Crypto"}
               </button>
             </form>
+            )
           )}
         </div>
       </div>
