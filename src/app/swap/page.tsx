@@ -51,6 +51,13 @@ export default function SwapPage() {
 
   const fromSym = fromCoin?.symbol.toUpperCase() ?? "USDT";
   const toSym = toCoin?.symbol.toUpperCase() ?? "BTC";
+  const fromContract = fromCoin?.contractAddress;
+  const toContract = toCoin?.contractAddress;
+  const fromDexChain = fromCoin?.dexChainId;
+  const toDexChain = toCoin?.dexChainId;
+  const fromPrice = fromCoin?.current_price ?? 0;
+  const toPrice = toCoin?.current_price ?? 0;
+  const hasValidPrices = fromPrice > 0 && toPrice > 0;
   const availFrom = sandboxBalances[fromSym] ?? 0;
 
   const { mergedResults: swapPickerMerged, dexSearching } = useTokenSearch({
@@ -66,15 +73,11 @@ export default function SwapPage() {
     [coins, pickerSearch, swapPickerMerged]
   );
 
-  // Live Swap Quote
+  // Live Swap Quote — depend only on stable primitives so WebSocket price ticks never reset the quote
   useEffect(() => {
     setQuote(null);
-    if (!fromCoin || !toCoin) {
-      setQuoteLoading(false);
-      return;
-    }
     const amt = Number(fromAmount);
-    if (!Number.isFinite(amt) || amt <= 0 || fromCoin.current_price <= 0 || toCoin.current_price <= 0) {
+    if (!hasValidPrices || !Number.isFinite(amt) || amt <= 0) {
       setQuoteLoading(false);
       return;
     }
@@ -89,14 +92,14 @@ export default function SwapPage() {
             sellSymbol: fromSym,
             buySymbol: toSym,
             sellAmount: amt,
-            sellPriceUsd: fromCoin.current_price,
-            buyPriceUsd: toCoin.current_price,
+            sellPriceUsd: fromPrice,
+            buyPriceUsd: toPrice,
             chainId: selectedChainId,
             taker: address ?? undefined,
-            sellTokenAddress: fromCoin.contractAddress,
-            buyTokenAddress: toCoin.contractAddress,
-            sellDexChainId: fromCoin.dexChainId,
-            buyDexChainId: toCoin.dexChainId,
+            sellTokenAddress: fromContract,
+            buyTokenAddress: toContract,
+            sellDexChainId: fromDexChain,
+            buyDexChainId: toDexChain,
           }),
         });
         if (!cancelled) {
@@ -116,7 +119,8 @@ export default function SwapPage() {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [address, fromAmount, fromCoin, fromSym, selectedChainId, toCoin, toSym]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address, fromAmount, fromCoinId, toCoinId, fromSym, toSym, fromContract, toContract, fromDexChain, toDexChain, hasValidPrices, selectedChainId]);
 
   const handleFlip = () => {
     setStatus(null);
