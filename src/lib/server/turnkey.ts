@@ -31,6 +31,7 @@ import {
   sepolia,
 } from "viem/chains";
 import type { DepositAddresses } from "@/lib/deposit-networks";
+import { isDatabaseConfigured, withTransaction } from "./db";
 import { resolveEvmTokenContract, STATIC_MAINNET_EVM_TOKENS } from "./evm-tokens";
 
 const ERC20_TRANSFER_ABI = [
@@ -266,6 +267,33 @@ export async function provisionTurnkeyDepositAddresses(
 }
 
 /**
+ * Serializes EVM broadcasts per (networkId, fromAddress) using a Postgres advisory lock
+ * and fetches the `pending` nonce inside the lock so concurrent withdrawals/swaps never collide.
+ */
+async function withEvmNonceLock<T>(
+  networkId: string,
+  fromAddress: `0x${string}`,
+  publicClient: {
+    getTransactionCount: (args: { address: `0x${string}`; blockTag: "pending" }) => Promise<number>;
+  },
+  fn: (nonce: number) => Promise<T>
+): Promise<T> {
+  const fetchPendingNonce = () =>
+    publicClient.getTransactionCount({ address: fromAddress, blockTag: "pending" });
+
+  if (!isDatabaseConfigured()) {
+    return fn(await fetchPendingNonce());
+  }
+
+  return withTransaction(async (client) => {
+    const lockKey = `evm_nonce:${networkId}:${fromAddress.toLowerCase()}`;
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [lockKey]);
+    const nonce = await fetchPendingNonce();
+    return fn(nonce);
+  });
+}
+
+/**
  * Signs and broadcasts a real EVM transfer from either the Hot MPC Vault or a user's
  * deposit mailbox (sweep), returning on-chain txHash & exact gas paid.
  */
@@ -324,18 +352,24 @@ export async function executeTurnkeyEvmTransfer(params: {
           `On-chain ${runtime.nativeSymbol} balance (${formatEther(balanceWei)}) is too small to cover sweep gas.`
         );
       }
-      txHash = await walletClient.sendTransaction({
-        to: params.toAddress,
-        value: sendWei,
-        gas: gasLimit,
-        maxFeePerGas: maxFee,
-        maxPriorityFeePerGas: fees.maxPriorityFeePerGas ?? 1_000_000_000n,
-      });
+      txHash = await withEvmNonceLock(params.networkId, params.fromAddress, publicClient, (nonce) =>
+        walletClient.sendTransaction({
+          to: params.toAddress,
+          value: sendWei,
+          gas: gasLimit,
+          maxFeePerGas: maxFee,
+          maxPriorityFeePerGas: fees.maxPriorityFeePerGas ?? 1_000_000_000n,
+          nonce,
+        })
+      );
     } else {
-      txHash = await walletClient.sendTransaction({
-        to: params.toAddress,
-        value: parseEther(params.amount.toFixed(18)),
-      });
+      txHash = await withEvmNonceLock(params.networkId, params.fromAddress, publicClient, (nonce) =>
+        walletClient.sendTransaction({
+          to: params.toAddress,
+          value: parseEther(params.amount.toFixed(18)),
+          nonce,
+        })
+      );
     }
   } else {
     const tokenCfg =
@@ -345,12 +379,15 @@ export async function executeTurnkeyEvmTransfer(params: {
         `${sym} contract is not mapped on ${runtime.chain.name}. Complete manually or switch BITRATE_CHAIN_MODE.`
       );
     }
-    txHash = await walletClient.writeContract({
-      address: tokenCfg.address,
-      abi: ERC20_TRANSFER_ABI,
-      functionName: "transfer",
-      args: [params.toAddress, parseUnits(params.amount.toFixed(tokenCfg.decimals), tokenCfg.decimals)],
-    });
+    txHash = await withEvmNonceLock(params.networkId, params.fromAddress, publicClient, (nonce) =>
+      walletClient.writeContract({
+        address: tokenCfg.address,
+        abi: ERC20_TRANSFER_ABI,
+        functionName: "transfer",
+        args: [params.toAddress, parseUnits(params.amount.toFixed(tokenCfg.decimals), tokenCfg.decimals)],
+        nonce,
+      })
+    );
   }
 
   const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
@@ -565,20 +602,28 @@ export async function executeTurnkeyCalldataTx(params: {
     params.approvalSpender &&
     params.approvalAmountBase
   ) {
+    const spender = params.approvalSpender;
     const needed = BigInt(params.approvalAmountBase);
     const currentAllow = await publicClient.readContract({
       address: params.approvalTokenAddress as `0x${string}`,
       abi: ERC20_TRANSFER_ABI,
       functionName: "allowance",
-      args: [params.signerAddress, params.approvalSpender],
+      args: [params.signerAddress, spender],
     });
     if (currentAllow < needed) {
-      const approveHash = await walletClient.writeContract({
-        address: params.approvalTokenAddress as `0x${string}`,
-        abi: ERC20_TRANSFER_ABI,
-        functionName: "approve",
-        args: [params.approvalSpender, needed],
-      });
+      const approveHash = await withEvmNonceLock(
+        params.networkId,
+        params.signerAddress,
+        publicClient,
+        (nonce) =>
+          walletClient.writeContract({
+            address: params.approvalTokenAddress as `0x${string}`,
+            abi: ERC20_TRANSFER_ABI,
+            functionName: "approve",
+            args: [spender, needed],
+            nonce,
+          })
+      );
       const approveReceipt = await publicClient.waitForTransactionReceipt({ hash: approveHash });
       if (approveReceipt.status !== "success") {
         throw new Error(`ERC-20 approval reverted (hash: ${approveHash}).`);
@@ -586,11 +631,18 @@ export async function executeTurnkeyCalldataTx(params: {
     }
   }
 
-  const txHash = await walletClient.sendTransaction({
-    to: params.to,
-    data: params.data,
-    value: typeof params.value === "bigint" ? params.value : BigInt(params.value || "0"),
-  });
+  const txHash = await withEvmNonceLock(
+    params.networkId,
+    params.signerAddress,
+    publicClient,
+    (nonce) =>
+      walletClient.sendTransaction({
+        to: params.to,
+        data: params.data,
+        value: typeof params.value === "bigint" ? params.value : BigInt(params.value || "0"),
+        nonce,
+      })
+  );
   const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
   if (receipt.status !== "success") {
     throw new Error(`On-chain transaction reverted (hash: ${txHash}).`);
