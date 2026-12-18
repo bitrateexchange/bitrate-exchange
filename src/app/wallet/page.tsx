@@ -57,6 +57,7 @@ export default function WalletPage() {
     currency,
     setCurrencyCode,
     favorites,
+    favoriteCoins,
     formatMoney,
   } = usePreferences();
   const { coins: baseCoins } = useMarketsList();
@@ -172,7 +173,12 @@ export default function WalletPage() {
       return heldCoins.slice(0, 12);
     }
     if (mktTab === "favorite") {
-      return coins.filter((c) => favorites.includes(c.id)).slice(0, 12);
+      const existingIds = new Set(coins.map((c) => c.id));
+      const mergedFavPool = [
+        ...coins,
+        ...Object.values(favoriteCoins).filter((fc) => favorites.includes(fc.id) && !existingIds.has(fc.id)),
+      ];
+      return mergedFavPool.filter((c) => favorites.includes(c.id)).slice(0, 12);
     }
     if (mktTab === "gainers") {
       return [...coins]
@@ -187,7 +193,7 @@ export default function WalletPage() {
         .slice(0, 12);
     }
     return coins.filter((c) => !STABLES.has(c.symbol.toLowerCase())).slice(0, 12);
-  }, [coins, favorites, mktTab, sandboxBalances]);
+  }, [coins, favoriteCoins, favorites, mktTab, sandboxBalances]);
 
   const spotTrades = trades.filter((t) => t.side !== "SWAP");
   const swapTrades = trades.filter((t) => t.side === "SWAP");

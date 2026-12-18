@@ -32,7 +32,7 @@ const DEFI_IDS = new Set([
 const STABLE_SYMBOLS = new Set(["usdt", "usdc", "dai", "fdusd", "usde", "tusd", "pyusd"]);
 
 export function MarketsDashboard() {
-  const { formatMoney, formatCompactMoney, favorites, toggleFavorite, isFavorite, t } =
+  const { formatMoney, formatCompactMoney, favorites, favoriteCoins, toggleFavorite, isFavorite, t } =
     usePreferences();
   const { coins, loading, refresh } = useMarketsList();
   const [globalStats, setGlobalStats] = useState<GlobalMarketStats | null>(null);
@@ -70,9 +70,13 @@ export function MarketsDashboard() {
     return () => clearInterval(timer);
   }, []);
 
-  // Merge live WebSocket prices into coin list automatically
+  // Merge live WebSocket prices into coin list + include cached favorite custom coins
   const liveCoins = useMemo(() => {
-    return coins.map((c) => {
+    const existingIds = new Set(coins.map((c) => c.id));
+    const extraFavCoins = Object.values(favoriteCoins).filter(
+      (fc) => favorites.includes(fc.id) && !existingIds.has(fc.id)
+    );
+    return [...coins, ...extraFavCoins].map((c) => {
       const lt = liveTickers[c.symbol.toUpperCase()];
       if (!lt) return c;
       return {
@@ -84,7 +88,7 @@ export function MarketsDashboard() {
         total_volume: lt.volume24h > c.total_volume ? lt.volume24h : c.total_volume,
       };
     });
-  }, [coins, liveTickers]);
+  }, [coins, favoriteCoins, favorites, liveTickers]);
 
   const { mergedResults, dexSearching } = useTokenSearch({
     coins: liveCoins,
@@ -307,7 +311,7 @@ export function MarketsDashboard() {
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => toggleFavorite(coin.id)}
+                            onClick={() => toggleFavorite(coin)}
                             aria-label={`Favorite ${coin.symbol}`}
                             className="text-[#848e9c] hover:text-[#f0b90b]"
                           >

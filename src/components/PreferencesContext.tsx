@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import type { MarketCoin } from "@/lib/types";
 
 export type ThemeMode = "dark" | "light";
 
@@ -68,7 +69,8 @@ interface PreferencesContextValue {
   setCurrencyCode: (code: string) => void;
   fxRate: number;
   favorites: string[];
-  toggleFavorite: (coinId: string) => void;
+  favoriteCoins: Record<string, MarketCoin>;
+  toggleFavorite: (coinOrId: string | MarketCoin) => void;
   isFavorite: (coinId: string) => boolean;
   formatMoney: (usdValue: number | null | undefined) => string;
   formatCompactMoney: (usdValue: number | null | undefined) => string;
@@ -83,6 +85,7 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
   const [currencyCode, setCurrencyCodeState] = useState<string>("USD");
   const [rates, setRates] = useState<Record<string, number>>({ USD: 1 });
   const [favorites, setFavorites] = useState<string[]>([]);
+  const [favoriteCoins, setFavoriteCoins] = useState<Record<string, MarketCoin>>({});
 
   useEffect(() => {
     try {
@@ -90,12 +93,60 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
       const savedLang = window.localStorage.getItem("apexdex_lang");
       const savedCur = window.localStorage.getItem("apexdex_currency");
       const savedFavs = window.localStorage.getItem("bitdeck_favorites_v1");
+      const savedFavCoins = window.localStorage.getItem("bitdeck_favorite_coins_v1");
+      let favIds: string[] = [];
+      let favCoinMap: Record<string, MarketCoin> = {};
       if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
       if (savedLang) setLanguageState(savedLang);
       if (savedCur) setCurrencyCodeState(savedCur);
       if (savedFavs) {
         const parsed = JSON.parse(savedFavs);
-        if (Array.isArray(parsed)) setFavorites(parsed.filter((x) => typeof x === "string"));
+        if (Array.isArray(parsed)) {
+          favIds = parsed.filter((x): x is string => typeof x === "string");
+          setFavorites(favIds);
+        }
+      }
+      if (savedFavCoins) {
+        const parsedMap = JSON.parse(savedFavCoins) as Record<string, MarketCoin>;
+        if (parsedMap && typeof parsedMap === "object") {
+          favCoinMap = parsedMap;
+          setFavoriteCoins(parsedMap);
+        }
+      }
+
+      // Hydrate any legacy favorited dex-* IDs that didn't have cached metadata yet
+      const missingDexIds = favIds.filter((id) => id.startsWith("dex-") && !favCoinMap[id]);
+      if (missingDexIds.length > 0) {
+        void (async () => {
+          const resolved: Record<string, MarketCoin> = {};
+          for (const dexId of missingDexIds.slice(0, 12)) {
+            const parts = dexId.split("-");
+            const addr = parts.slice(2).join("-");
+            if (!addr) continue;
+            try {
+              const res = await fetch(`/api/token-lookup?q=${encodeURIComponent(addr)}`);
+              if (res.ok) {
+                const json = (await res.json()) as { tokens?: MarketCoin[] };
+                const hit =
+                  json.tokens?.find((tok) => tok.id === dexId) ?? json.tokens?.[0];
+                if (hit) resolved[dexId] = { ...hit, id: dexId };
+              }
+            } catch {
+              // Ignore lookup failure
+            }
+          }
+          if (Object.keys(resolved).length > 0) {
+            setFavoriteCoins((prev) => {
+              const merged = { ...prev, ...resolved };
+              try {
+                window.localStorage.setItem("bitdeck_favorite_coins_v1", JSON.stringify(merged));
+              } catch {
+                // Ignore
+              }
+              return merged;
+            });
+          }
+        })();
       }
     } catch {
       // Ignore storage errors
@@ -153,16 +204,32 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
     }
   }, []);
 
-  const toggleFavorite = useCallback((coinId: string) => {
+  const toggleFavorite = useCallback((coinOrId: string | MarketCoin) => {
+    const coinId = typeof coinOrId === "string" ? coinOrId : coinOrId.id;
+    const coinObj = typeof coinOrId === "string" ? null : coinOrId;
+
     setFavorites((prev) => {
-      const next = prev.includes(coinId)
-        ? prev.filter((id) => id !== coinId)
-        : [coinId, ...prev];
+      const exists = prev.includes(coinId);
+      const next = exists ? prev.filter((id) => id !== coinId) : [coinId, ...prev];
       try {
         window.localStorage.setItem("bitdeck_favorites_v1", JSON.stringify(next));
       } catch {
         // Ignore
       }
+      setFavoriteCoins((prevMap) => {
+        const updatedMap = { ...prevMap };
+        if (exists) {
+          delete updatedMap[coinId];
+        } else if (coinObj) {
+          updatedMap[coinId] = coinObj;
+        }
+        try {
+          window.localStorage.setItem("bitdeck_favorite_coins_v1", JSON.stringify(updatedMap));
+        } catch {
+          // Ignore
+        }
+        return updatedMap;
+      });
       return next;
     });
   }, []);
@@ -221,6 +288,7 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
         setCurrencyCode,
         fxRate,
         favorites,
+        favoriteCoins,
         toggleFavorite,
         isFavorite,
         formatMoney,

@@ -1,5 +1,5 @@
 import { parseUnits } from "viem";
-import { HOT_CHAIN_FLOOR_USD, HOT_TARGET_FLOAT_USD, BITRATE_WITHDRAW_PROFIT_BPS } from "@/lib/fees";
+import { HOT_CHAIN_FLOOR_USD, HOT_TARGET_FLOAT_USD } from "@/lib/fees";
 import { getPool } from "./db";
 import { fetchServerLivePrices } from "./prices";
 import {
@@ -401,15 +401,11 @@ export async function quoteCrossChainBridgeFee(params: {
       const spreadTokens = Math.max(0, params.neededAmount - quote.estimatedToAmount);
       const spreadUsd = spreadTokens * (params.assetPriceUsd > 0 ? params.assetPriceUsd : 1);
       const originGasUsd = srcNet === "bep20" ? 0.12 : 0.06;
-      const notionalUsd = params.neededAmount * (params.assetPriceUsd > 0 ? params.assetPriceUsd : 1);
-      const profitUsd = Number(((notionalUsd * BITRATE_WITHDRAW_PROFIT_BPS) / 10_000).toFixed(4));
-      const bridgeFeeUsd = Number(Math.max(0.25, spreadUsd + originGasUsd + profitUsd).toFixed(4));
       return {
         available: true,
         fromNetworkId: srcNet,
         provider: quote.provider,
-        bridgeFeeUsd,
-        bridgeFeeBreakdown: { spreadUsd, gasUsd: originGasUsd, profitUsd },
+        bridgeFeeUsd: Number(Math.max(0.25, spreadUsd + originGasUsd).toFixed(4)),
       };
     }
   }

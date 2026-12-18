@@ -40,13 +40,16 @@ export function TradingViewChart({
     widgetDiv.className = "tradingview-widget-container__widget";
     widgetDiv.style.width = "100%";
     widgetDiv.style.height = `${height}px`;
+    widgetDiv.style.minHeight = `${height}px`;
 
     const script = document.createElement("script");
     script.src = "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
     script.type = "text/javascript";
     script.async = true;
     script.innerHTML = JSON.stringify({
-      autosize: true,
+      autosize: false,
+      width: "100%",
+      height,
       symbol: tvSymbol,
       interval: tvInterval,
       timezone: "Etc/UTC",
@@ -74,8 +77,8 @@ export function TradingViewChart({
   return (
     <div
       ref={containerRef}
-      style={{ height }}
-      className="tradingview-widget-container w-full overflow-hidden bg-[#0b0e11]"
+      style={{ height, minHeight: height, width: "100%" }}
+      className="tradingview-widget-container w-full overflow-hidden bg-[#181a20] [&_iframe]:!h-full [&_iframe]:!w-full"
     />
   );
 }

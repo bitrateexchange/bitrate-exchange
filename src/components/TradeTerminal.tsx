@@ -44,7 +44,7 @@ export function TradeTerminal() {
   const requestedCoinId = searchParams.get("coin") || "bitcoin";
   const requestedAddress = searchParams.get("address") || "";
 
-  const { formatMoney, favorites, toggleFavorite, isFavorite } = usePreferences();
+  const { formatMoney, favorites, favoriteCoins, toggleFavorite, isFavorite } = usePreferences();
   const {
     address,
     isAuthChecking,
@@ -61,22 +61,24 @@ export function TradeTerminal() {
 
   const { coins: baseCoins, loading: marketsLoading } = useMarketsList();
   const allTickers = useBinanceAllTickers();
-  const coins = useMemo(
-    () =>
-      baseCoins.map((c) => {
-        const lt = allTickers[c.symbol.toUpperCase()];
-        if (!lt) return c;
-        return {
-          ...c,
-          current_price: lt.price,
-          price_change_percentage_24h: lt.change24h,
-          high_24h: lt.high24h,
-          low_24h: lt.low24h,
-          total_volume: lt.volume24h > c.total_volume ? lt.volume24h : c.total_volume,
-        };
-      }),
-    [allTickers, baseCoins]
-  );
+  const coins = useMemo(() => {
+    const existingIds = new Set(baseCoins.map((c) => c.id));
+    const extraFavCoins = Object.values(favoriteCoins).filter(
+      (fc) => favorites.includes(fc.id) && !existingIds.has(fc.id)
+    );
+    return [...baseCoins, ...extraFavCoins].map((c) => {
+      const lt = allTickers[c.symbol.toUpperCase()];
+      if (!lt) return c;
+      return {
+        ...c,
+        current_price: lt.price,
+        price_change_percentage_24h: lt.change24h,
+        high_24h: lt.high24h,
+        low_24h: lt.low24h,
+        total_volume: lt.volume24h > c.total_volume ? lt.volume24h : c.total_volume,
+      };
+    });
+  }, [allTickers, baseCoins, favoriteCoins, favorites]);
 
   const [customToken, setCustomToken] = useState<MarketCoin | null>(null);
   const [dex24hRange, setDex24hRange] = useState<{ high: number; low: number } | null>(null);
@@ -581,7 +583,7 @@ export function TradeTerminal() {
             <div className="relative flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => toggleFavorite(activeCoin.id)}
+                onClick={() => toggleFavorite(activeCoin)}
                 title={isFavorite(activeCoin.id) ? "Remove from Favorites" : "Add to Favorites"}
                 aria-label="Toggle favorite pair"
                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition ${
@@ -1297,7 +1299,7 @@ export function TradeTerminal() {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          toggleFavorite(c.id);
+                          toggleFavorite(c);
                         }}
                         aria-label={`Favorite ${c.symbol}`}
                         className="shrink-0 text-[#848e9c] hover:text-[#f0b90b]"
