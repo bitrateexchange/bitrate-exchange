@@ -90,7 +90,6 @@ export function WalletModal() {
   } | null>(null);
   const [depositNetworkId, setDepositNetworkId] = useState("trc20");
   const [depositAmount, setDepositAmount] = useState("");
-  const [depositVerifyHash, setDepositVerifyHash] = useState("");
   const [depositVerifyStatus, setDepositVerifyStatus] = useState<string | null>(null);
 
   const [withdrawSym, setWithdrawSym] = useState("USDT");
@@ -980,21 +979,10 @@ export function WalletModal() {
 
                 {persistenceMode === "neon-postgres" && (
                   <div className="space-y-2 rounded-lg border border-[#2b3139] bg-[#0b0e11] p-2.5">
-                    <div className="text-[11px] font-medium text-[#848e9c]">
-                      Sent funds already? Verify directly on-chain:
-                    </div>
-                    <div className="flex gap-1.5">
-                      <input
-                        type="text"
-                        value={depositVerifyHash}
-                        onChange={(e) => setDepositVerifyHash(e.target.value)}
-                        placeholder={
-                          activeNetwork?.family === "evm"
-                            ? "Optional Tx Hash (0x...) or leave blank to auto-scan"
-                            : `Optional ${activeNetwork?.shortName ?? ""} Tx Hash or blank to auto-scan`
-                        }
-                        className="min-w-0 flex-1 rounded border border-[#2b3139] bg-[#181a20] px-2.5 py-1.5 font-mono text-[11px] text-[#eaecef] focus:border-[#f0b90b] focus:outline-none"
-                      />
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-[#848e9c]">
+                        Deposits credit automatically after confirmations.
+                      </span>
                       <button
                         type="button"
                         disabled={busy}
@@ -1008,7 +996,6 @@ export function WalletModal() {
                               headers: { "Content-Type": "application/json" },
                               body: JSON.stringify({
                                 networkId: activeNetwork.id,
-                                txHash: depositVerifyHash.trim() || undefined,
                               }),
                             });
                             const data = (await res.json()) as {
@@ -1018,13 +1005,12 @@ export function WalletModal() {
                               details?: Array<{ credited: boolean; symbol?: string; amount?: number; reason?: string }>;
                             };
                             if (!res.ok) {
-                              setError(data.error || "Verification failed.");
+                              setError(data.error || "Check failed.");
                               return;
                             }
                             if ((data.creditedCount ?? 0) > 0) {
                               await refreshAccountSnapshot();
                               const first = data.details?.find((d) => d.credited);
-                              setDepositVerifyHash("");
                               setDepositVerifyStatus(
                                 `Credited +${first?.amount ?? ""} ${first?.symbol ?? ""} to Spot balance!`
                               );
@@ -1032,16 +1018,16 @@ export function WalletModal() {
                               setDepositVerifyStatus(
                                 data.message ||
                                   data.details?.[0]?.reason ||
-                                  "No new uncredited deposits found yet."
+                                  "No new uncredited deposits detected yet."
                               );
                             }
                           } finally {
                             setBusy(false);
                           }
                         }}
-                        className="shrink-0 rounded bg-[#f0b90b] px-2.5 py-1.5 text-[11px] font-bold text-[#0b0e11] hover:bg-[#fcd535] disabled:opacity-50"
+                        className="shrink-0 rounded bg-[#1e2329] px-2.5 py-1.5 text-[11px] font-semibold text-[#f0b90b] transition hover:bg-[#2b3139] disabled:opacity-50"
                       >
-                        {busy ? "Checking..." : "Verify"}
+                        {busy ? "Checking..." : "Check for Deposit"}
                       </button>
                     </div>
                     {depositVerifyStatus && (
