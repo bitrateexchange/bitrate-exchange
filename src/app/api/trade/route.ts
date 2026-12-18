@@ -42,6 +42,10 @@ export async function POST(req: NextRequest) {
       feeUsd?: number;
       chainName?: string;
       quoteToken?: string;
+      coinId?: string;
+      sellContractAddress?: string;
+      buyContractAddress?: string;
+      dexChainId?: string;
     };
 
     const result = await executeAtomicSpotTrade({
@@ -55,6 +59,10 @@ export async function POST(req: NextRequest) {
       feeUsd: body.feeUsd !== undefined ? Number(body.feeUsd) : undefined,
       chainName: body.chainName,
       quoteToken: body.quoteToken,
+      coinId: body.coinId,
+      sellContractAddress: body.sellContractAddress,
+      buyContractAddress: body.buyContractAddress,
+      dexChainId: body.dexChainId,
     });
 
     // Trigger instant sub-second delta-neutral hedging on Mainnet if net exposure >= $100

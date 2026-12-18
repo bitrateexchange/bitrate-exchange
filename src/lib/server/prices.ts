@@ -1,9 +1,9 @@
 /**
- * Server-authoritative spot price lookup (Binance REST + CoinGecko fallback).
- * Ensures limit order matching never relies on untrusted client-supplied prices.
+ * Server-authoritative spot price lookup (Binance REST + CoinGecko + DexScreener fallback).
+ * Ensures spot trades and limit order matching never rely on untrusted client-supplied prices.
  */
 export async function fetchServerLivePrices(
-  orders: Array<{ symbol: string; coinId?: string }>
+  orders: Array<{ symbol: string; coinId?: string; contractAddress?: string; dexChainId?: string }>
 ): Promise<Record<string, number>> {
   const uniqueSymbols = Array.from(
     new Set(orders.map((o) => o.symbol.trim().toUpperCase()).filter(Boolean))
@@ -63,6 +63,60 @@ export async function fetchServerLivePrices(
     } catch {
       // Ignore fallback failures
     }
+  }
+
+  // 3. DexScreener authoritative lookup for custom/on-chain tokens (e.g. ANET, meme/DEX pairs)
+  const stillMissing = orders.filter((o) => !prices[o.symbol.toUpperCase()]);
+  if (stillMissing.length > 0) {
+    const seenSym = new Set<string>();
+    await Promise.all(
+      stillMissing.slice(0, 8).map(async (item) => {
+        const sym = item.symbol.trim().toUpperCase();
+        if (!sym || seenSym.has(sym)) return;
+        seenSym.add(sym);
+
+        const dexAddr =
+          item.contractAddress?.trim() ||
+          (item.coinId?.startsWith("dex-") ? item.coinId.split("-").slice(2).join("-") : "");
+        const dexChain =
+          item.dexChainId?.trim() ||
+          (item.coinId?.startsWith("dex-") ? item.coinId.split("-")[1] : "");
+
+        try {
+          const url = dexAddr
+            ? `https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(dexAddr)}`
+            : `https://api.dexscreener.com/latest/dex/search?q=${encodeURIComponent(sym)}`;
+          const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(5000) });
+          if (!res.ok) return;
+          const json = (await res.json()) as {
+            pairs?: Array<{
+              chainId?: string;
+              priceUsd?: string;
+              liquidity?: { usd?: number };
+              baseToken?: { symbol?: string; address?: string };
+            }>;
+          };
+          const pairs = (json.pairs ?? []).filter((p) => {
+            const px = Number(p.priceUsd);
+            if (!Number.isFinite(px) || px <= 0) return false;
+            if (dexAddr) return true;
+            return p.baseToken?.symbol?.trim().toUpperCase() === sym;
+          });
+          if (pairs.length === 0) return;
+          const best = pairs.sort((a, b) => {
+            const chainMatchA = dexChain && a.chainId === dexChain ? 1e12 : 0;
+            const chainMatchB = dexChain && b.chainId === dexChain ? 1e12 : 0;
+            return chainMatchB + (b.liquidity?.usd ?? 0) - (chainMatchA + (a.liquidity?.usd ?? 0));
+          })[0];
+          const px = Number(best?.priceUsd);
+          if (Number.isFinite(px) && px > 0) {
+            prices[sym] = px;
+          }
+        } catch {
+          // Ignore DexScreener timeout
+        }
+      })
+    );
   }
 
   return prices;

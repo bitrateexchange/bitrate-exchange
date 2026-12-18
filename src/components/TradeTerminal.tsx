@@ -462,6 +462,9 @@ export function TradeTerminal() {
         buyAmount: Number(bought.toFixed(6)),
         priceUsd: livePrice,
         feeUsd: fee,
+        coinId: activeCoin.id,
+        buyContractAddress: activeCoin.contractAddress,
+        dexChainId: activeCoin.dexChainId,
       });
       setStatusMsg({
         type: "ok",
@@ -538,6 +541,9 @@ export function TradeTerminal() {
         buyAmount: Number((gross - fee).toFixed(4)),
         priceUsd: livePrice,
         feeUsd: fee,
+        coinId: activeCoin.id,
+        sellContractAddress: activeCoin.contractAddress,
+        dexChainId: activeCoin.dexChainId,
       });
       setStatusMsg({
         type: "ok",

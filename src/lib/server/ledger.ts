@@ -560,6 +560,10 @@ export async function executeAtomicSpotTrade(params: {
   feeUsd?: number;
   chainName?: string;
   quoteToken?: string;
+  coinId?: string;
+  sellContractAddress?: string;
+  buyContractAddress?: string;
+  dexChainId?: string;
 }): Promise<{ record: TradeRecord; balances: Record<string, number> }> {
   const sellKey = params.sellSymbol.toUpperCase();
   const buyKey = params.buySymbol.toUpperCase();
@@ -595,7 +599,20 @@ export async function executeAtomicSpotTrade(params: {
     quoteId = signed.quoteId;
   } else {
     // Recompute server-side from authoritative market prices (NEVER trust client buyAmount or priceUsd)
-    const livePrices = await fetchServerLivePrices([{ symbol: sellKey }, { symbol: buyKey }]);
+    const livePrices = await fetchServerLivePrices([
+      {
+        symbol: sellKey,
+        coinId: params.side !== "BUY" ? params.coinId : undefined,
+        contractAddress: params.sellContractAddress,
+        dexChainId: params.dexChainId,
+      },
+      {
+        symbol: buyKey,
+        coinId: params.side === "BUY" ? params.coinId : undefined,
+        contractAddress: params.buyContractAddress,
+        dexChainId: params.dexChainId,
+      },
+    ]);
     const sellPx =
       livePrices[sellKey] ?? (["USDT", "USDC", "DAI", "FDUSD"].includes(sellKey) ? 1 : 0);
     const buyPx =

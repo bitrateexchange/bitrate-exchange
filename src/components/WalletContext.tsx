@@ -81,6 +81,10 @@ interface WalletContextValue {
     priceUsd: number;
     feeUsd: number;
     quoteToken?: string;
+    coinId?: string;
+    sellContractAddress?: string;
+    buyContractAddress?: string;
+    dexChainId?: string;
   }) => Promise<TradeRecord>;
   placeLimitOrder: (params: {
     coinId: string;
