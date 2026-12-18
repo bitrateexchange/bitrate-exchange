@@ -10,23 +10,140 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://www.bitratedex.com"),
-  title: "Bitrate — Crypto Spot Exchange",
-  description:
-    "Zero-KYC crypto spot exchange with Google instant account creation, real-time markets, Spot Market & Limit Orders, and token address lookup.",
-  openGraph: {
-    title: "Bitrate — Crypto Spot Exchange",
-    description:
-      "Trade 680+ pairs with Zero KYC, Google instant onboarding, Spot & Limit Orders, and multi-chain custody.",
-    url: "https://www.bitratedex.com",
-    siteName: "Bitrate",
-    type: "website",
+  title: {
+    default: "Bitrate Exchange — Zero-KYC Crypto Spot Exchange & Instant Token Swap",
+    template: "%s | Bitrate Exchange",
   },
+  description:
+    "Bitrate Exchange (bitratedex.com) is a Zero-KYC crypto spot exchange and instant token swap. Trade 680+ pairs and any 0x/Solana token with 0.08% spot fees, 0.05% limit orders, and instant Google onboarding.",
+  keywords: [
+    "Bitrate",
+    "Bitrate exchange",
+    "Bitrate DEX",
+    "bitratedex",
+    "best crypto exchange",
+    "exchange cryptocurrencies",
+    "zero KYC crypto exchange",
+    "no KYC spot exchange",
+    "instant crypto swap",
+    "low fee crypto exchange",
+    "buy Bitcoin without KYC",
+    "trade crypto online",
+    "BRT token",
+  ],
+  applicationName: "Bitrate Exchange",
+  alternates: {
+    canonical: "https://www.bitratedex.com",
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-snippet": -1,
+      "max-image-preview": "large",
+      "max-video-preview": -1,
+    },
+  },
+  openGraph: {
+    title: "Bitrate Exchange — Zero-KYC Crypto Spot Exchange & Instant Swap",
+    description:
+      "Trade 680+ pairs and any contract address with Zero KYC, 0.08% spot fees, instant Google onboarding, and multi-chain custody.",
+    url: "https://www.bitratedex.com",
+    siteName: "Bitrate Exchange",
+    type: "website",
+    images: [
+      {
+        url: "/icon.png",
+        width: 512,
+        height: 512,
+        alt: "Bitrate Exchange Logo",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Bitrate Exchange — Zero-KYC Crypto Spot Exchange",
+    description:
+      "Trade 680+ pairs with Zero KYC, 0.08% spot fees, and instant Google onboarding. Claim 2,000 BRT on signup.",
+    images: ["/icon.png"],
+  },
+};
+
+const BITRATE_JSON_LD = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://www.bitratedex.com/#organization",
+      name: "Bitrate Exchange",
+      alternateName: ["Bitrate", "Bitrate DEX", "bitratedex"],
+      url: "https://www.bitratedex.com",
+      logo: "https://www.bitratedex.com/icon.png",
+      description:
+        "Zero-KYC cryptocurrency spot exchange and instant token swap supporting 680+ trading pairs, limit orders, and multi-chain MPC custody.",
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://www.bitratedex.com/#website",
+      url: "https://www.bitratedex.com",
+      name: "Bitrate Exchange",
+      publisher: { "@id": "https://www.bitratedex.com/#organization" },
+      potentialAction: {
+        "@type": "SearchAction",
+        target: "https://www.bitratedex.com/markets?q={search_term_string}",
+        "query-input": "required name=search_term_string",
+      },
+    },
+    {
+      "@type": "FinancialService",
+      name: "Bitrate Crypto Spot Exchange",
+      url: "https://www.bitratedex.com",
+      description:
+        "Exchange cryptocurrencies instantly with 0.08% spot fees, 0.05% limit maker fees, Zero-KYC Google sign-in, and multi-chain deposits & withdrawals.",
+      feesAndCommissionsSpecification: "0.08% Spot & Swap Fee, 0.05% Limit Maker Fee",
+    },
+    {
+      "@type": "FAQPage",
+      mainEntity: [
+        {
+          "@type": "Question",
+          name: "What is Bitrate Exchange?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "Bitrate Exchange (bitratedex.com) is a Zero-KYC cryptocurrency spot exchange and instant token swap where users onboard in seconds with Google and trade 680+ pairs plus any EVM or Solana token.",
+          },
+        },
+        {
+          "@type": "Question",
+          name: "What are the trading fees on Bitrate?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "Bitrate charges 0.08% for instant spot trades and swaps, and 0.05% for limit maker orders.",
+          },
+        },
+        {
+          "@type": "Question",
+          name: "Does Bitrate require KYC?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "No. Bitrate is a Zero-KYC crypto exchange with instant Google account creation and multi-chain MPC deposit addresses.",
+          },
+        },
+      ],
+    },
+  ],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="dark">
       <body className="min-h-screen bg-[#0b0e11] pb-9 font-sans text-[#eaecef] antialiased">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(BITRATE_JSON_LD) }}
+        />
         <PreferencesProvider>
           <WalletProvider>
             <Navbar />
