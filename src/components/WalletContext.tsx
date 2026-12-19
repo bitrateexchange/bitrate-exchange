@@ -119,6 +119,7 @@ const BALANCES_STORAGE_KEY = "bitdeck_spot_balances_v2";
 const TRADES_STORAGE_KEY = "apexdex_trade_history_v1";
 const LIMIT_ORDERS_KEY = "apexdex_limit_orders_v1";
 const TRANSFERS_STORAGE_KEY = "apexdex_transfers_v1";
+const REFERRAL_STATS_STORAGE_KEY = "bitrate_referral_stats_v1";
 const REFERRAL_UID_STORAGE_KEY = "bitrate_ref_uid_v1";
 
 const WalletContext = createContext<WalletContextValue | null>(null);
@@ -186,6 +187,16 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       if (savedOrders) setLimitOrders(JSON.parse(savedOrders) as LimitOrder[]);
       const savedTransfers = window.localStorage.getItem(TRANSFERS_STORAGE_KEY);
       if (savedTransfers) setTransfers(JSON.parse(savedTransfers) as TransferRecord[]);
+      const savedRefStats = window.localStorage.getItem(REFERRAL_STATS_STORAGE_KEY);
+      if (savedRefStats) {
+        setReferralStats(
+          JSON.parse(savedRefStats) as {
+            referralCount: number;
+            totalEarnedBrt: number;
+            referredUsers?: Array<{ uid: string; name: string; rewardBrt: number; joinedAt: number }>;
+          }
+        );
+      }
     } catch {
       // Ignore malformed local storage
     }
@@ -198,6 +209,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       trades?: TradeRecord[];
       limitOrders?: LimitOrder[];
       transfers?: TransferRecord[];
+      referralStats?: {
+        referralCount: number;
+        totalEarnedBrt: number;
+        referredUsers?: Array<{ uid: string; name: string; rewardBrt: number; joinedAt: number }>;
+      };
     }) => {
       if (typeof window === "undefined") return;
       try {
@@ -206,6 +222,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         window.localStorage.setItem(TRADES_STORAGE_KEY, JSON.stringify(snap.trades ?? []));
         window.localStorage.setItem(LIMIT_ORDERS_KEY, JSON.stringify(snap.limitOrders ?? []));
         window.localStorage.setItem(TRANSFERS_STORAGE_KEY, JSON.stringify(snap.transfers ?? []));
+        if (snap.referralStats) {
+          window.localStorage.setItem(REFERRAL_STATS_STORAGE_KEY, JSON.stringify(snap.referralStats));
+        }
       } catch {
         // Ignore storage quota errors
       }
@@ -220,6 +239,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     window.localStorage.removeItem(TRADES_STORAGE_KEY);
     window.localStorage.removeItem(LIMIT_ORDERS_KEY);
     window.localStorage.removeItem(TRANSFERS_STORAGE_KEY);
+    window.localStorage.removeItem(REFERRAL_STATS_STORAGE_KEY);
   }, []);
 
   const refreshAccountSnapshot = useCallback(async () => {
@@ -259,6 +279,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
             trades: data.trades,
             limitOrders: data.limitOrders,
             transfers: data.transfers,
+            referralStats: data.referralStats,
           });
         } else {
           setAccount(null);
@@ -445,6 +466,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           trades: data.trades,
           limitOrders: data.limitOrders,
           transfers: data.transfers,
+          referralStats: data.referralStats,
         });
         if (data.brtBonusAwarded) {
           setShowBrtWelcomeModal(true);
@@ -485,6 +507,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       trades?: TradeRecord[];
       limitOrders?: LimitOrder[];
       transfers?: TransferRecord[];
+      referralStats?: {
+        referralCount: number;
+        totalEarnedBrt: number;
+        referredUsers?: Array<{ uid: string; name: string; rewardBrt: number; joinedAt: number }>;
+      };
     };
     if (!res.ok) {
       throw new Error(data.error || "Google authentication failed.");
@@ -504,6 +531,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           trades: data.trades,
           limitOrders: data.limitOrders,
           transfers: data.transfers,
+          referralStats: data.referralStats,
         });
         if (data.brtBonusAwarded) {
           setShowBrtWelcomeModal(true);
