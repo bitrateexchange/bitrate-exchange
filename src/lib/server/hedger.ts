@@ -15,6 +15,9 @@ import {
 const FEE_TREASURY_UID = "BITRATE_TREASURY";
 const STABLE_SYMBOLS = new Set(["USDT", "USDC", "DAI", "FDUSD"]);
 const LOW_GAS_CHAIN_ORDER = ["base", "arbitrum", "bep20", "polygon", "erc20"] as const;
+const HOT_GAS_LOW_USD = Number(process.env.HOT_GAS_LOW_USD || "2");
+const HOT_GAS_REFILL_USD = Number(process.env.HOT_GAS_REFILL_USD || "5");
+const HOT_GAS_MIN_STABLE_USD = Math.max(6, HOT_GAS_REFILL_USD + 1);
 
 export interface AssetExposureRow {
   symbol: string;
@@ -196,6 +199,56 @@ export async function runAutoHedger(): Promise<{
       notionalUsd: number;
       txHash: string;
     }> = [];
+
+    // Auto-Gas Refill: before native gas (BNB/ETH/POL) hits $0 on L2s/BSC, swap a tiny slice
+    // of surplus local USDT/USDC -> native gas via 0x so Hot MPC stays self-sustaining.
+    for (const networkId of ["base", "arbitrum", "bep20", "polygon"] as const) {
+      const rt = getEvmRuntimeConfig(networkId);
+      const nativePrice = prices[rt.nativeSymbol] ?? 0;
+      if (nativePrice <= 0) continue;
+      const chainBalances = hotByChain[networkId] ?? {};
+      const nativeBal = chainBalances[rt.nativeSymbol] ?? 0;
+      const nativeUsd = nativeBal * nativePrice;
+      if (!(nativeUsd > 0.05 && nativeUsd < HOT_GAS_LOW_USD)) continue;
+
+      const stableUsd =
+        (chainBalances.USDT ?? 0) * (prices.USDT ?? 1) +
+        (chainBalances.USDC ?? 0) * (prices.USDC ?? 1);
+      if (stableUsd < HOT_GAS_MIN_STABLE_USD) continue;
+
+      try {
+        const targetAmount = nativeBal + HOT_GAS_REFILL_USD / nativePrice;
+        const refill = await rebalanceHotWalletWithZeroX({
+          networkId,
+          targetSymbol: rt.nativeSymbol,
+          neededAmount: targetAmount,
+          targetPriceUsd: nativePrice,
+          pricesBySymbol: prices,
+          hotAddress,
+        });
+        if (refill.rebalanced && refill.txHash) {
+          await pool.query(
+            `INSERT INTO custody_gas_logs (action_type, network_id, tx_hash, gas_paid_native, gas_paid_usd, reference_id)
+             VALUES ('gas_refill', $1, $2, $3, $4, $5)`,
+            [
+              networkId,
+              refill.txHash,
+              refill.gasPaidNative ?? 0,
+              refill.gasPaidUsd ?? 0,
+              `auto_gas_refill_${refill.soldSymbol}_to_${rt.nativeSymbol}`,
+            ]
+          );
+          if (chainBalances[refill.soldSymbol ?? "USDT"]) {
+            chainBalances[refill.soldSymbol ?? "USDT"] = Math.max(
+              0,
+              chainBalances[refill.soldSymbol ?? "USDT"] - (refill.soldAmount ?? 0)
+            );
+          }
+        }
+      } catch {
+        // Non-fatal: continue hedging even if gas refill quote/tx skips this cycle
+      }
+    }
 
   for (const row of exposures) {
     if (STABLE_SYMBOLS.has(row.symbol)) continue;

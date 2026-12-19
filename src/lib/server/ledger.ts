@@ -1229,9 +1229,10 @@ export async function requestAtomicWithdrawal(params: {
         txHash: txOut.txHash,
       };
     } catch (err) {
+      console.error("[withdraw] On-chain MPC payout failed:", withdrawalId, params.networkId, err);
       await updateWithdrawalStatus({ withdrawalId, status: "failed" });
       throw new Error(
-        `On-chain MPC payout failed and was refunded: ${err instanceof Error ? err.message : "RPC error"}`
+        "Withdrawal could not be completed on-chain and your balance has been refunded automatically. Please try again shortly."
       );
     }
   }
