@@ -189,6 +189,32 @@ export default function BrtTokenPage() {
                     </div>
                   </div>
                 </div>
+                {referralStats.referredUsers && referralStats.referredUsers.length > 0 && (
+                  <div className="rounded-lg border border-[#2b3139] bg-[#181a20] p-3 space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-[#848e9c]">
+                      Invited Friends ({referralStats.referredUsers.length})
+                    </div>
+                    <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
+                      {referralStats.referredUsers.map((u) => (
+                        <div
+                          key={u.uid}
+                          className="flex items-center justify-between gap-2 rounded-md border border-[#2b3139]/70 bg-[#0b0e11] px-2.5 py-1.5 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold text-[#eaecef]">{u.name}</div>
+                            <div className="text-[10px] text-[#848e9c]">
+                              UID •••{u.uid.slice(-4)} ·{" "}
+                              {new Date(u.joinedAt).toLocaleDateString()}
+                            </div>
+                          </div>
+                          <span className="shrink-0 font-mono text-[11px] font-bold text-[#0ecb81]">
+                            +{u.rewardBrt.toLocaleString()} BRT
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="space-y-3 text-center">

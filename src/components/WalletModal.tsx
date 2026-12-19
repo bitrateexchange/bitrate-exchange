@@ -18,6 +18,7 @@ import {
 } from "@/lib/fees";
 import { shortenAddress } from "@/lib/format";
 import type { ExperienceLevel } from "@/lib/types";
+import { SlideCaptcha } from "./SlideCaptcha";
 import { useMarketsList } from "@/lib/useMarketsList";
 import { CoinIcon } from "./CoinIcon";
 import { PremiumQrCode } from "./PremiumQrCode";
@@ -126,6 +127,7 @@ export function WalletModal() {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [captchaVerified, setCaptchaVerified] = useState(false);
 
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
   const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
@@ -588,6 +590,9 @@ export function WalletModal() {
                 </span>
               </div>
 
+              <SlideCaptcha verified={captchaVerified} onVerified={setCaptchaVerified} />
+
+              <div className={captchaVerified ? "" : "pointer-events-none opacity-50"}>
               {googleClientId ? (
                 <div className="group relative flex h-12 w-full items-center justify-between overflow-hidden rounded-lg border border-[#2b3139] bg-[#0b0e11] px-4 transition group-hover:border-[#f0b90b] hover:border-[#f0b90b] hover:bg-[#1e2329]">
                   <div className="pointer-events-none flex items-center gap-3">
@@ -642,6 +647,7 @@ export function WalletModal() {
                   </span>
                 </button>
               )}
+              </div>
             </div>
           )}
 

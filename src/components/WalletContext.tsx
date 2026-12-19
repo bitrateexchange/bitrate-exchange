@@ -48,7 +48,11 @@ interface WalletContextValue {
   trades: TradeRecord[];
   limitOrders: LimitOrder[];
   transfers: TransferRecord[];
-  referralStats: { referralCount: number; totalEarnedBrt: number };
+  referralStats: {
+    referralCount: number;
+    totalEarnedBrt: number;
+    referredUsers?: Array<{ uid: string; name: string; rewardBrt: number; joinedAt: number }>;
+  };
   isWalletModalOpen: boolean;
   openWalletModal: () => void;
   closeWalletModal: () => void;
@@ -142,7 +146,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [referralStats, setReferralStats] = useState<{
     referralCount: number;
     totalEarnedBrt: number;
-  }>({ referralCount: 0, totalEarnedBrt: 0 });
+    referredUsers?: Array<{ uid: string; name: string; rewardBrt: number; joinedAt: number }>;
+  }>({ referralCount: 0, totalEarnedBrt: 0, referredUsers: [] });
   const [showBrtWelcomeModal, setShowBrtWelcomeModal] = useState(false);
 
   const persist = <T,>(
@@ -232,7 +237,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         trades?: TradeRecord[];
         limitOrders?: LimitOrder[];
         transfers?: TransferRecord[];
-        referralStats?: { referralCount: number; totalEarnedBrt: number };
+        referralStats?: {
+          referralCount: number;
+          totalEarnedBrt: number;
+          referredUsers?: Array<{ uid: string; name: string; rewardBrt: number; joinedAt: number }>;
+        };
       };
 
       if (data.persistence === "neon-postgres") {
@@ -402,7 +411,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         trades?: TradeRecord[];
         limitOrders?: LimitOrder[];
         transfers?: TransferRecord[];
-        referralStats?: { referralCount: number; totalEarnedBrt: number };
+        referralStats?: {
+          referralCount: number;
+          totalEarnedBrt: number;
+          referredUsers?: Array<{ uid: string; name: string; rewardBrt: number; joinedAt: number }>;
+        };
       };
 
       if (!res.ok || !data.user) {
@@ -516,6 +529,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore network clear errors
     }
+    try {
+      window.localStorage.removeItem("bitrate_last_activity_at");
+    } catch {
+      // Ignore storage errors
+    }
     clearCachedSnapshot();
     setAccount(null);
     if (persistenceMode === "neon-postgres") {
@@ -525,6 +543,64 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       setTransfers([]);
     }
   }, [clearCachedSnapshot, persistenceMode]);
+
+  // Security: auto sign out after 4 hours of inactivity
+  useEffect(() => {
+    if (!account) return;
+    const INACTIVITY_TIMEOUT_MS = 4 * 60 * 60 * 1000;
+    const ACTIVITY_KEY = "bitrate_last_activity_at";
+
+    const recordActivity = () => {
+      try {
+        window.localStorage.setItem(ACTIVITY_KEY, String(Date.now()));
+      } catch {
+        // Ignore storage errors
+      }
+    };
+
+    const checkInactivity = () => {
+      try {
+        const raw = window.localStorage.getItem(ACTIVITY_KEY);
+        if (!raw) {
+          recordActivity();
+          return;
+        }
+        const last = Number(raw);
+        if (Number.isFinite(last) && Date.now() - last >= INACTIVITY_TIMEOUT_MS) {
+          void signOut();
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    };
+
+    // Check immediately on mount / sign-in resume
+    checkInactivity();
+
+    let lastWrite = Date.now();
+    const onUserEvent = () => {
+      const now = Date.now();
+      if (now - lastWrite >= 30_000) {
+        lastWrite = now;
+        recordActivity();
+      }
+    };
+
+    const events = ["pointerdown", "keydown", "click", "scroll"];
+    for (const ev of events) {
+      window.addEventListener(ev, onUserEvent, { passive: true });
+    }
+    document.addEventListener("visibilitychange", checkInactivity);
+    const interval = window.setInterval(checkInactivity, 30_000);
+
+    return () => {
+      for (const ev of events) {
+        window.removeEventListener(ev, onUserEvent);
+      }
+      document.removeEventListener("visibilitychange", checkInactivity);
+      window.clearInterval(interval);
+    };
+  }, [account, signOut]);
 
   const executeSpotTrade = useCallback(
     async (params: {

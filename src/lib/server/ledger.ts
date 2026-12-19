@@ -357,7 +357,11 @@ export async function getUserSnapshotByUid(uid: string): Promise<{
   trades: TradeRecord[];
   limitOrders: LimitOrder[];
   transfers: import("@/lib/types").TransferRecord[];
-  referralStats: { referralCount: number; totalEarnedBrt: number };
+  referralStats: {
+    referralCount: number;
+    totalEarnedBrt: number;
+    referredUsers?: Array<{ uid: string; name: string; rewardBrt: number; joinedAt: number }>;
+  };
 }> {
   await ensureSchema();
   const pool = getPool();
@@ -390,7 +394,7 @@ export async function getUserSnapshotByUid(uid: string): Promise<{
   }
 
   const row = userRes.rows[0];
-  const [balRes, tradeRes, orderRes, depRes, wdRes, refRes] = await Promise.all([
+  const [balRes, tradeRes, orderRes, depRes, wdRes, refRes, refListRes] = await Promise.all([
     pool.query<{ symbol: string; balance: string }>(
       `SELECT symbol, balance FROM spot_balances WHERE uid = $1 AND balance > 0`,
       [uid]
@@ -448,6 +452,15 @@ export async function getUserSnapshotByUid(uid: string): Promise<{
       `SELECT COUNT(*)::text AS ref_count, COALESCE(SUM(reward_brt), 0)::text AS total_brt
        FROM referrals
        WHERE referrer_uid = $1`,
+      [uid]
+    ),
+    pool.query<{ referred_uid: string; name: string; reward_brt: string; created_at: Date }>(
+      `SELECT r.referred_uid, u.name, r.reward_brt, r.created_at
+       FROM referrals r
+       JOIN users u ON u.uid = r.referred_uid
+       WHERE r.referrer_uid = $1
+       ORDER BY r.created_at DESC
+       LIMIT 100`,
       [uid]
     ),
   ]);
@@ -545,6 +558,12 @@ export async function getUserSnapshotByUid(uid: string): Promise<{
     referralStats: {
       referralCount: Number(refRes.rows[0]?.ref_count ?? 0),
       totalEarnedBrt: Number(refRes.rows[0]?.total_brt ?? 0),
+      referredUsers: refListRes.rows.map((r) => ({
+        uid: r.referred_uid,
+        name: r.name,
+        rewardBrt: Number(r.reward_brt),
+        joinedAt: new Date(r.created_at).getTime(),
+      })),
     },
   };
 }
