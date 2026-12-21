@@ -11,11 +11,11 @@ import "./globals.css";
 export const metadata: Metadata = {
   metadataBase: new URL("https://www.bitratedex.com"),
   title: {
-    default: "Bitrate Exchange — Zero-KYC Crypto Spot Exchange & Instant Token Swap",
-    template: "%s | Bitrate Exchange",
+    default: "Bitrate — Zero-KYC Crypto Spot Exchange & Instant Token Swap",
+    template: "%s | Bitrate",
   },
   description:
-    "Bitrate Exchange (bitratedex.com) is a Zero-KYC crypto spot exchange and instant token swap. Claim 2,000 BRT on sign up + 1,000 BRT per referral, and trade 680+ pairs with 0.08% fees.",
+    "Bitrate (bitratedex.com) is a Zero-KYC crypto spot exchange and instant token swap. Claim 2,000 BRT on sign up + 1,000 BRT per referral, and trade 680+ pairs with 0.08% fees.",
   keywords: [
     "Bitrate",
     "Bitrate exchange",
@@ -31,7 +31,7 @@ export const metadata: Metadata = {
     "trade crypto online",
     "BRT token",
   ],
-  applicationName: "Bitrate Exchange",
+  applicationName: "Bitrate",
   alternates: {
     canonical: "https://www.bitratedex.com",
   },
@@ -77,8 +77,8 @@ const BITRATE_JSON_LD = {
     {
       "@type": "Organization",
       "@id": "https://www.bitratedex.com/#organization",
-      name: "Bitrate Exchange",
-      alternateName: ["Bitrate", "Bitrate DEX", "bitratedex"],
+      name: "Bitrate",
+      alternateName: ["Bitrate Exchange", "Bitrate DEX", "bitratedex"],
       url: "https://www.bitratedex.com",
       logo: "https://www.bitratedex.com/icon.png",
       description:
@@ -88,7 +88,8 @@ const BITRATE_JSON_LD = {
       "@type": "WebSite",
       "@id": "https://www.bitratedex.com/#website",
       url: "https://www.bitratedex.com",
-      name: "Bitrate Exchange",
+      name: "Bitrate",
+      alternateName: ["Bitrate Exchange", "Bitrate DEX"],
       publisher: { "@id": "https://www.bitratedex.com/#organization" },
       potentialAction: {
         "@type": "SearchAction",
