@@ -26,7 +26,13 @@ export default function BrtTokenPage() {
 
   const handleCopyReferral = async () => {
     if (!referralUrl) return;
-    await navigator.clipboard.writeText(referralUrl);
+    const shareMessage = [
+      "Join me on Bitrate Exchange — a fast, Zero-KYC crypto spot exchange with 0.08% trading fees and 680+ pairs.",
+      "",
+      `Sign up with my invite link to claim ${BRT_SIGNUP_BONUS.toLocaleString()} BRT tokens free, and earn ${BRT_REFERRAL_BONUS.toLocaleString()} BRT for every friend you invite:`,
+      referralUrl,
+    ].join("\n");
+    await navigator.clipboard.writeText(shareMessage);
     setCopiedRef(true);
     setTimeout(() => setCopiedRef(false), 2000);
   };
