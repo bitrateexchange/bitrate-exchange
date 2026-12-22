@@ -21,7 +21,7 @@ import {
 import { CoinIcon } from "@/components/CoinIcon";
 import { CURRENCIES, LANGUAGES, usePreferences } from "@/components/PreferencesContext";
 import { useWallet } from "@/components/WalletContext";
-import { formatPercent, formatPricePlain, formatUsd } from "@/lib/format";
+import { formatPercent, formatPricePlain, formatTokenAmount, formatUsd } from "@/lib/format";
 import { useBinanceAllTickers } from "@/lib/useBinanceAllTickers";
 import { useMarketsList } from "@/lib/useMarketsList";
 
@@ -411,7 +411,7 @@ export default function WalletPage() {
           </div>
           <div className="text-right font-mono">
             <div className="font-bold text-[#eaecef]">
-              {hideBalances ? "******" : `${totalBtc.toFixed(4)} BTC`}
+              {hideBalances ? "******" : `${formatTokenAmount(totalBtc, "BTC")} BTC`}
             </div>
             <div className="text-xs text-[#848e9c]">
               {hideBalances ? "≈ ******" : `≈ ${formatMoney(totalUsd)}`}
@@ -455,11 +455,7 @@ export default function WalletPage() {
                       <div className="text-xs font-semibold text-[#eaecef] sm:text-sm">
                         {hideBalances
                           ? "****"
-                          : row.amount === 0
-                            ? "0.00"
-                            : row.amount < 1
-                              ? row.amount.toFixed(6)
-                              : row.amount.toFixed(2)}
+                          : formatTokenAmount(row.amount, row.symbol)}
                       </div>
                       <div className="text-[11px] text-[#848e9c] sm:text-xs">
                         {hideBalances ? "****" : formatMoney(row.valueUsd)}
@@ -1072,7 +1068,7 @@ export default function WalletPage() {
                           </td>
                           <td className="py-2 font-mono text-[#eaecef]">{formatUsd(o.limitPriceUsd)}</td>
                           <td className="py-2 font-mono text-[#eaecef]">
-                            {o.tokenAmount.toFixed(4)} {o.symbol}
+                            {formatTokenAmount(o.tokenAmount, o.symbol)} {o.symbol}
                           </td>
                           <td className="py-2 font-mono text-[#848e9c]">${o.amountUsdt.toFixed(2)}</td>
                           <td className="py-2 capitalize text-[#848e9c]">{o.status}</td>

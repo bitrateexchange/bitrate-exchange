@@ -16,7 +16,7 @@ import {
   MIN_DEPOSIT_USD,
   WITHDRAW_NETWORK_FEES,
 } from "@/lib/fees";
-import { shortenAddress } from "@/lib/format";
+import { formatFeeUsd, formatTokenAmount, shortenAddress } from "@/lib/format";
 import type { ExperienceLevel } from "@/lib/types";
 import { SlideCaptcha } from "./SlideCaptcha";
 import { useMarketsList } from "@/lib/useMarketsList";
@@ -804,7 +804,7 @@ export function WalletModal() {
                           className="rounded border border-[#2b3139] bg-[#181a20] px-2.5 py-1.5 text-xs tabular-nums"
                         >
                           <span className="font-semibold text-[#eaecef]">
-                            {amt < 1 ? amt.toFixed(4) : amt.toFixed(2)}
+                            {formatTokenAmount(amt, sym)}
                           </span>{" "}
                           <span className="text-[#848e9c]">{sym}</span>
                         </div>
@@ -1077,7 +1077,7 @@ export function WalletModal() {
                 >
                   {withdrawableAssets.map((sym) => (
                     <option key={sym} value={sym}>
-                      {sym} (Avbl: {(sandboxBalances[sym] ?? 0).toFixed(4)})
+                      {sym} (Avbl: {formatTokenAmount(sandboxBalances[sym] ?? 0, sym)})
                     </option>
                   ))}
                 </select>
@@ -1130,7 +1130,7 @@ export function WalletModal() {
                   <div className="flex items-center gap-2">
                     <span>
                       Min: ${withdrawFeeInfo.minWithdrawUsd} (~
-                      {withdrawFeeInfo.minWithdrawToken.toFixed(4)} {withdrawSym})
+                      {formatTokenAmount(withdrawFeeInfo.minWithdrawToken, withdrawSym)} {withdrawSym})
                     </span>
                     <button
                       type="button"
@@ -1157,7 +1157,7 @@ export function WalletModal() {
                 <div className="flex justify-between text-[#848e9c]">
                   <span>{withdrawQuoting ? "Total Fees (Checking live...)" : `Total Fees (${withdrawFeeInfo.rule.shortName})`}</span>
                   <span className="font-mono font-semibold text-[#eaecef]">
-                    {shownFeeToken} {withdrawSym} (~${shownFeeUsd.toFixed(2)})
+                    {shownFeeToken} {withdrawSym} (~${formatFeeUsd(shownFeeUsd)})
                   </span>
                 </div>
                 <div className="flex justify-between text-[#848e9c]">
@@ -1183,7 +1183,7 @@ export function WalletModal() {
                         ? "Queued for 2-of-3 Safe Cold Approval!"
                         : "Queued for Liquidity Rebalance / Processing!"}{" "}
                     Ref: <span className="font-mono">{withdrawRef.id}</span> • Fee{" "}
-                    {withdrawRef.feeAmount} {withdrawSym} (${withdrawRef.feeUsd.toFixed(2)})
+                    {withdrawRef.feeAmount} {withdrawSym} (${formatFeeUsd(withdrawRef.feeUsd)})
                   </div>
                   {withdrawRef.txHash && (
                     <div className="mt-1 font-mono text-[11px] text-[#eaecef]">
