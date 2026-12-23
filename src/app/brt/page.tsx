@@ -11,6 +11,7 @@ import {
   Link2,
   Lock,
   Rocket,
+  Send,
   ShieldCheck,
   Sparkles,
   Users,
@@ -289,6 +290,36 @@ export default function BrtTokenPage() {
               Event (TGE).
             </p>
           </div>
+        </div>
+      </section>
+
+      {/* Official Telegram Community */}
+      <section className="rounded-2xl border border-[#229ED9]/40 bg-[#181a20] p-6 sm:p-8">
+        <div className="flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-3.5 max-w-2xl">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#229ED9]/15 text-[#229ED9]">
+              <Send className="h-5 w-5" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-base font-bold text-[#eaecef] sm:text-lg">
+                Join the Official Bitrate Telegram Community
+              </h2>
+              <p className="text-xs leading-relaxed text-[#848e9c] sm:text-sm">
+                Connect with other early Bitrate traders, get official BRT launch announcements,
+                share market insights and feature ideas, or report any issue directly in our Support
+                topic.
+              </p>
+            </div>
+          </div>
+          <a
+            href="https://t.me/+J6mQ4XE3Vi5mNTVl"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-[#229ED9] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#1e8ec4]"
+          >
+            <Send className="h-4 w-4" />
+            Join the Community
+          </a>
         </div>
       </section>
     </div>
