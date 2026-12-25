@@ -105,8 +105,13 @@ export default function SwapPage() {
         if (!cancelled) {
           if (res.ok) {
             setQuote((await res.json()) as SwapQuote);
+            setStatus((prev) => (prev?.type === "err" ? null : prev));
           } else {
+            const errData = (await res.json().catch(() => null)) as { error?: string } | null;
             setQuote(null);
+            if (errData?.error) {
+              setStatus({ type: "err", text: errData.error });
+            }
           }
         }
       } catch {
@@ -353,9 +358,15 @@ export default function SwapPage() {
               <div className="flex flex-wrap justify-between gap-2">
                 <span className="text-[#848e9c]">Swap Fee</span>
                 <span className="font-mono text-[#0ecb81]">
-                  {((quote?.platformFeeBps ?? 8) / 100).toFixed(2)}% ({quote ? formatMoney(quote.platformFeeUsd) : "$0.00"}) • Zero Gas
+                  {((quote?.platformFeeBps ?? 8) / 100).toFixed(2)}% ({quote ? formatMoney(quote.platformFeeUsd) : "$0.00"})
+                  {quote && quote.estimatedGasUsd > 0 ? ` + ~$${quote.estimatedGasUsd.toFixed(2)} est. gas` : ""}
                 </span>
               </div>
+              {quote?.feeWarning && (
+                <div className="rounded-lg border border-[#f0b90b]/40 bg-[#f0b90b]/10 px-3 py-2 text-xs text-[#fcd535]">
+                  {quote.feeWarning}
+                </div>
+              )}
               <div className="flex flex-wrap justify-between gap-2">
                 <span className="text-[#848e9c]">Settlement</span>
                 <span className="text-[#eaecef]">Instant Spot Wallet Fill</span>

@@ -56,6 +56,7 @@ export interface SwapQuote {
   platformFeeBps: number;
   platformFeeUsd: number;
   estimatedGasUsd: number;
+  feeWarning?: string;
   priceImpactPct: number;
   routeLabel: string;
   mode: "0x-live" | "market-router";

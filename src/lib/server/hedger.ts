@@ -260,8 +260,6 @@ export async function runAutoHedger(): Promise<{
 
       for (const networkId of LOW_GAS_CHAIN_ORDER) {
         if (remainingTokens * row.priceUsd < 5) break;
-        // Skip Ethereum L1 unless notional justifies L1 gas (~$3); hedge $10+ trades on cheap L2s
-        if (networkId === "erc20" && remainingTokens * row.priceUsd < 150) continue;
         const rt = getEvmRuntimeConfig(networkId);
         const mappedToken =
           row.symbol === rt.nativeSymbol

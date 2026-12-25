@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { BITDECK_SPOT_FEE_BPS } from "@/lib/fees";
+import { BITDECK_SPOT_FEE_BPS, MIN_DEPOSIT_USD } from "@/lib/fees";
+import { COIN_NETWORK_MAP } from "@/lib/deposit-networks";
 import { fetchServerLivePrices } from "@/lib/server/prices";
 import { signSwapQuote } from "@/lib/server/quote-signer";
 import { checkRateLimit, getClientIp } from "@/lib/server/rate-limit";
@@ -58,7 +59,13 @@ export async function POST(req: NextRequest) {
     const sellSym = (body.sellSymbol || "").toUpperCase();
     const buySym = (body.buySymbol || "").toUpperCase();
     const sellAmount = Number(body.sellAmount);
-    const chainId = Number(body.chainId || 8453);
+    const requestedChainId = Number(body.chainId || 8453);
+    const isErc20OnlyToken = (sym: string) => {
+      const nets = COIN_NETWORK_MAP[sym];
+      return Array.isArray(nets) && nets.length === 1 && nets[0] === "erc20";
+    };
+    const chainId =
+      isErc20OnlyToken(sellSym) || isErc20OnlyToken(buySym) ? 1 : requestedChainId;
 
     if (!sellSym || !buySym || !Number.isFinite(sellAmount) || sellAmount <= 0) {
       return NextResponse.json({ error: "Invalid swap amount or asset symbol." }, { status: 400 });
@@ -155,14 +162,38 @@ export async function POST(req: NextRequest) {
     }
 
     const notionalUsd = sellAmount * sellPriceUsd;
+    if (notionalUsd < MIN_DEPOSIT_USD) {
+      return NextResponse.json(
+        {
+          error: `Minimum swap amount is $${MIN_DEPOSIT_USD.toFixed(2)} (this trade is ~$${notionalUsd.toFixed(2)}).`,
+        },
+        { status: 400 }
+      );
+    }
+
     const platformFeeUsd = Number(((notionalUsd * FEE_BPS) / 10_000).toFixed(4));
+    const totalEstimatedFeeUsd = Number((platformFeeUsd + estGasUsd).toFixed(4));
+    if (notionalUsd - totalEstimatedFeeUsd < 0.5) {
+      return NextResponse.json(
+        {
+          error: `Estimated network fee (~$${estGasUsd.toFixed(2)}) plus 0.08% trading fee (~$${platformFeeUsd.toFixed(4)}) is too high for this $${notionalUsd.toFixed(2)} trade on ${rt.chain.name}. Please increase your swap amount.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const feeSharePct = (totalEstimatedFeeUsd / notionalUsd) * 100;
+    const feeWarning =
+      feeSharePct >= 15
+        ? `High network fee warning: ~$${estGasUsd.toFixed(2)} ${rt.chain.name} gas + $${platformFeeUsd.toFixed(4)} fee is ${feeSharePct.toFixed(1)}% of this $${notionalUsd.toFixed(2)} trade. All fees are deducted from your output.`
+        : undefined;
 
     if (netBuyAmount <= 0) {
-      const netUsd = Math.max(0, notionalUsd - platformFeeUsd - estGasUsd * 0.5);
+      const netUsd = Math.max(0, notionalUsd - platformFeeUsd - estGasUsd);
       const priceImpactPct = Math.min(1.5, Number((0.02 + notionalUsd / 2_500_000).toFixed(3)));
       const effectiveUsd = netUsd * (1 - priceImpactPct / 100);
       netBuyAmount = effectiveUsd / buyPriceUsd;
-      dexCostUsd = Number((estGasUsd * 0.5).toFixed(4));
+      dexCostUsd = Number(estGasUsd.toFixed(4));
     }
 
     const formattedBuy = Number(netBuyAmount < 1 ? netBuyAmount.toFixed(6) : netBuyAmount.toFixed(4));
@@ -190,6 +221,7 @@ export async function POST(req: NextRequest) {
       platformFeeBps: FEE_BPS,
       platformFeeUsd,
       estimatedGasUsd: estGasUsd,
+      feeWarning,
       priceImpactPct: mode === "0x-live" ? 0.04 : Math.min(1.5, Number((0.02 + notionalUsd / 2_500_000).toFixed(3))),
       routeLabel,
       mode,
