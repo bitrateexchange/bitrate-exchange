@@ -34,6 +34,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${base}/markets`, lastModified: now, changeFrequency: "always", priority: 0.95 },
     { url: `${base}/trade`, lastModified: now, changeFrequency: "always", priority: 0.95 },
     { url: `${base}/swap`, lastModified: now, changeFrequency: "daily", priority: 0.9 },
+    { url: `${base}/zero-kyc-crypto-exchange`, lastModified: now, changeFrequency: "weekly", priority: 0.9 },
     { url: `${base}/brt`, lastModified: now, changeFrequency: "daily", priority: 0.85 },
     { url: `${base}/wallet`, lastModified: now, changeFrequency: "weekly", priority: 0.8 },
     { url: `${base}/about`, lastModified: now, changeFrequency: "monthly", priority: 0.7 },

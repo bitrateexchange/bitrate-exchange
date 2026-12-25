@@ -78,6 +78,7 @@ const BITRATE_JSON_LD = {
       alternateName: ["Bitrate Exchange", "Bitrate DEX", "bitratedex"],
       url: "https://www.bitratedex.com",
       logo: "https://www.bitratedex.com/icon.png",
+      sameAs: ["https://t.me/bitratedex"],
       description:
         "Zero-KYC cryptocurrency spot exchange and instant token swap supporting 680+ trading pairs, limit orders, and multi-chain MPC custody.",
     },
