@@ -44,9 +44,9 @@ export const metadata: Metadata = {
     },
   },
   openGraph: {
-    title: "Bitrate Exchange — Get 2,000 BRT on Sign Up + 1,000 BRT per Referral",
+    title: "Bitrate DEX — Zero-KYC Crypto Spot Exchange & Instant Token Swap",
     description:
-      "Join Bitrate Zero-KYC Crypto Exchange to get 2,000 BRT tokens on sign up and 1,000 BRT per referral. Trade 680+ pairs & any token with 0.08% fees.",
+      "Trade 680+ crypto pairs or any EVM & Solana token with Zero KYC, flat 0.08% trading fees, live charts, and instant multi-chain deposits & withdrawals.",
     url: "https://www.bitratedex.com",
     siteName: "Bitrate Exchange",
     type: "website",
@@ -61,9 +61,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Bitrate Exchange — Get 2,000 BRT on Sign Up + 1,000 BRT per Referral",
+    title: "Bitrate DEX — Zero-KYC Crypto Spot Exchange & Instant Token Swap",
     description:
-      "Join Bitrate Zero-KYC Crypto Exchange to claim 2,000 BRT tokens on sign up and earn 1,000 BRT per referral. Trade 680+ pairs with 0.08% fees.",
+      "Trade 680+ crypto pairs or any EVM & Solana token with Zero KYC, flat 0.08% trading fees, live charts, and instant multi-chain deposits & withdrawals.",
     images: ["/icon.png"],
   },
 };
