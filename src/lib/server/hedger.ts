@@ -332,7 +332,6 @@ export async function runAutoHedger(): Promise<{
 
       for (const networkId of LOW_GAS_CHAIN_ORDER) {
         if (excessTokens * row.priceUsd < 5) break;
-        if (networkId === "erc20" && excessTokens * row.priceUsd < 150) continue;
         const rt = getEvmRuntimeConfig(networkId);
         const snap = hotByChain[networkId] ?? {};
         const heldHere = snap[row.symbol] ?? 0;

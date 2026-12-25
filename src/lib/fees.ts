@@ -19,7 +19,7 @@ export const HOT_LOW_WATERMARK_USD = Number(process.env.HOT_LOW_WATERMARK_USD ||
 export const HOT_TARGET_FLOAT_USD = Number(process.env.HOT_TARGET_FLOAT_USD || "2000");
 export const HOT_HIGH_WATERMARK_USD = Number(process.env.HOT_HIGH_WATERMARK_USD || "5000");
 export const DIRECT_COLD_SWEEP_THRESHOLD_USD = 25_000;
-export const HEDGE_BATCH_THRESHOLD_USD = Number(process.env.HEDGE_BATCH_THRESHOLD_USD || "10");
+export const HEDGE_BATCH_THRESHOLD_USD = Number(process.env.HEDGE_BATCH_THRESHOLD_USD || "5");
 export const HOT_CHAIN_FLOOR_USD = Number(process.env.HOT_CHAIN_FLOOR_USD || "300");
 
 export interface WithdrawNetworkFeeRule {
