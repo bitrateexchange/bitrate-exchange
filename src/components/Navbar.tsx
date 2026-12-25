@@ -129,7 +129,7 @@ export function Navbar() {
             </span>
           </Link>
 
-          <nav className="hidden shrink-0 items-center gap-0.5 md:flex lg:gap-1">
+          <nav className="hidden shrink-0 items-center gap-0.5 lg:flex xl:gap-1">
             {navLinks.map((link) => {
               const active = pathname?.startsWith(link.href);
               return (
@@ -152,7 +152,7 @@ export function Navbar() {
 
         {/* Right: Desktop Search + Auth + Locale + Theme + Mobile Hamburger */}
         <div className="flex shrink-0 items-center gap-2">
-          <div className="relative hidden md:block">
+          <div className="relative hidden xl:block">
             <form onSubmit={handleQuickSubmit}>
               <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#848e9c]" />
               <input
@@ -249,7 +249,7 @@ export function Navbar() {
           )}
 
           {/* Desktop Language & Currency Globe Picker */}
-          <div className="relative hidden md:block">
+          <div className="relative hidden lg:block">
             <button
               type="button"
               onClick={() => setLocaleOpen((o) => !o)}
@@ -330,7 +330,7 @@ export function Navbar() {
           <button
             type="button"
             onClick={toggleTheme}
-            className="hidden rounded p-1.5 text-[#eaecef] hover:bg-[#1e2329] hover:text-[#f0b90b] md:inline-flex"
+            className="hidden rounded p-1.5 text-[#eaecef] hover:bg-[#1e2329] hover:text-[#f0b90b] lg:inline-flex"
             title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
             aria-label="Toggle light or dark theme"
           >
@@ -341,7 +341,7 @@ export function Navbar() {
           <button
             type="button"
             onClick={() => setMobileMenuOpen((o) => !o)}
-            className="inline-flex items-center justify-center rounded p-1.5 text-[#eaecef] hover:bg-[#1e2329] hover:text-[#f0b90b] md:hidden"
+            className="inline-flex items-center justify-center rounded p-1.5 text-[#eaecef] hover:bg-[#1e2329] hover:text-[#f0b90b] lg:hidden"
             aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
           >
             {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -351,7 +351,7 @@ export function Navbar() {
 
       {/* Binance-Style Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="border-t border-[#2b3139] bg-[#181a20] px-4 py-4 md:hidden">
+        <div className="border-t border-[#2b3139] bg-[#181a20] px-4 py-4 lg:hidden">
           <form
             onSubmit={(e) => {
               handleQuickSubmit(e);
