@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { Check, ChevronDown, Copy, LogOut, Search, ShieldCheck, X } from "lucide-react";
 import {
   buildDepositQrValue,
+  COIN_NETWORK_MAP,
   DEPOSIT_COINS,
+  DEPOSIT_NETWORKS,
   getAddressForFamily,
   getAddressPlaceholderForNetwork,
   getNetworksForCoin,
@@ -128,17 +130,50 @@ export function WalletModal() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [captchaVerified, setCaptchaVerified] = useState(false);
+  const [liveNetworksBySymbol, setLiveNetworksBySymbol] = useState<Record<string, string[]>>({});
+
+  useEffect(() => {
+    const symsToCheck = [depositCoin, withdrawSym]
+      .map((s) => s.toUpperCase())
+      .filter((s) => s && !COIN_NETWORK_MAP[s] && !(s in liveNetworksBySymbol));
+    if (symsToCheck.length === 0) return;
+
+    let cancelled = false;
+    for (const sym of Array.from(new Set(symsToCheck))) {
+      const coinId =
+        marketCoins.find((c) => c.symbol.toUpperCase() === sym)?.id || "";
+      fetch(
+        `/api/coin-networks?symbol=${encodeURIComponent(sym)}&coinId=${encodeURIComponent(coinId)}`
+      )
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json: { networks?: string[] } | null) => {
+          if (cancelled || !json || !Array.isArray(json.networks)) return;
+          setLiveNetworksBySymbol((prev) => ({ ...prev, [sym]: json.networks! }));
+        })
+        .catch(() => {
+          // Keep default fallback silently on network failure
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [depositCoin, liveNetworksBySymbol, marketCoins, withdrawSym]);
 
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
   const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
 
   const availableNetworks = useMemo(() => {
+    const sym = depositCoin.toUpperCase();
+    const verifiedIds = liveNetworksBySymbol[sym];
+    if (verifiedIds && verifiedIds.length > 0) {
+      return verifiedIds.map((id) => DEPOSIT_NETWORKS[id]).filter(Boolean);
+    }
     const base = getNetworksForCoin(depositCoin);
     if (customCoinMeta?.symbol === depositCoin && customCoinMeta.chainId === "solana") {
       return getNetworksForCoin("SOL");
     }
     return base;
-  }, [customCoinMeta, depositCoin]);
+  }, [customCoinMeta, depositCoin, liveNetworksBySymbol]);
 
   useEffect(() => {
     const q = depositCoinSearch.trim();
@@ -331,13 +366,15 @@ export function WalletModal() {
     }
   }, [withdrawableAssets, withdrawSym]);
 
-  const supportedWithdrawNetworks = useMemo(
-    () =>
-      getNetworksForCoin(withdrawSym)
-        .map((n) => WITHDRAW_NETWORK_FEES[n.id])
-        .filter(Boolean),
-    [withdrawSym]
-  );
+  const supportedWithdrawNetworks = useMemo(() => {
+    const sym = withdrawSym.toUpperCase();
+    const verifiedIds = liveNetworksBySymbol[sym];
+    const nets =
+      verifiedIds && verifiedIds.length > 0
+        ? verifiedIds.map((id) => DEPOSIT_NETWORKS[id]).filter(Boolean)
+        : getNetworksForCoin(withdrawSym);
+    return nets.map((n) => WITHDRAW_NETWORK_FEES[n.id]).filter(Boolean);
+  }, [liveNetworksBySymbol, withdrawSym]);
 
   useEffect(() => {
     if (
