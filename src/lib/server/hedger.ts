@@ -1,4 +1,5 @@
 import { HEDGE_BATCH_THRESHOLD_USD } from "@/lib/fees";
+import { bridgeToChainForWithdrawal } from "./bridge";
 import { ensureSchema, getPool } from "./db";
 import { resolveEvmTokenContract } from "./evm-tokens";
 import { fetchServerLivePrices } from "./prices";
@@ -324,6 +325,91 @@ export async function runAutoHedger(): Promise<{
           }
         } catch {
           // Continue scanning remaining chains cleanly
+        }
+      }
+
+      // 2-step cross-chain hedge fallback: if no chain where `row.symbol` lives has local stables
+      // (e.g. user deposited USDT on BNB and bought ERC-20-only ENS), bridge stables from a surplus
+      // hub chain to the target chain and then execute the 0x swap immediately upon arrival.
+      if (remainingTokens * row.priceUsd >= 5) {
+        const neededUsd = Number((remainingTokens * row.priceUsd).toFixed(4));
+        for (const targetNet of LOW_GAS_CHAIN_ORDER) {
+          const rt = getEvmRuntimeConfig(targetNet);
+          const mappedToken =
+            row.symbol === rt.nativeSymbol
+              ? true
+              : Boolean(rt.tokenContracts[row.symbol]) ||
+                Boolean(await resolveEvmTokenContract(targetNet, row.symbol));
+          if (!mappedToken) continue;
+
+          for (const stableSym of ["USDT", "USDC"] as const) {
+            if (!rt.tokenContracts[stableSym]) continue;
+            const bridgeRef = `hdg_br_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+            try {
+              const bridged = await bridgeToChainForWithdrawal({
+                targetNetworkId: targetNet,
+                symbol: stableSym,
+                neededAmount: neededUsd,
+                hotAddress,
+                withdrawalId: bridgeRef,
+              });
+              if (bridged.ok) {
+                const out = await rebalanceHotWalletWithZeroX({
+                  networkId: targetNet,
+                  targetSymbol: row.symbol,
+                  neededAmount: remainingTokens,
+                  targetPriceUsd: row.priceUsd,
+                  pricesBySymbol: prices,
+                  hotAddress,
+                });
+                if (out.rebalanced && out.txHash) {
+                  const hedgeId = `hdg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+                  const boughtAmt = out.boughtAmount ?? remainingTokens;
+                  await pool.query(
+                    `INSERT INTO hedge_executions (
+                       id, asset_symbol, chain_id, network_id, direction, notional_usd,
+                       sold_symbol, sold_amount, bought_symbol, bought_amount, tx_hash, gas_paid_usd, status
+                     ) VALUES ($1, $2, $3, $4, 'BUY_HEDGE', $5, $6, $7, $8, $9, $10, $11, 'confirmed')`,
+                    [
+                      hedgeId,
+                      row.symbol,
+                      rt.chain.id,
+                      targetNet,
+                      Number((boughtAmt * row.priceUsd).toFixed(4)),
+                      out.soldSymbol ?? stableSym,
+                      out.soldAmount ?? neededUsd,
+                      row.symbol,
+                      boughtAmt,
+                      out.txHash,
+                      out.gasPaidUsd ?? 0,
+                    ]
+                  );
+                  await pool.query(
+                    `INSERT INTO custody_gas_logs (action_type, network_id, tx_hash, gas_paid_native, gas_paid_usd, reference_id)
+                     VALUES ('auto_hedge', $1, $2, $3, $4, $5)`,
+                    [targetNet, out.txHash, out.gasPaidNative ?? 0, out.gasPaidUsd ?? 0, hedgeId]
+                  );
+                  executions.push({
+                    id: hedgeId,
+                    assetSymbol: row.symbol,
+                    networkId: targetNet,
+                    direction: "BUY_HEDGE",
+                    notionalUsd: Number((boughtAmt * row.priceUsd).toFixed(2)),
+                    txHash: out.txHash,
+                  });
+                  remainingTokens -= boughtAmt;
+                }
+                break;
+              }
+              if (bridged.txHash) {
+                // Bridge is in flight; next 5m cron cycle will execute the 0x swap once funds land
+                break;
+              }
+            } catch {
+              // Continue cleanly to next stable/target chain
+            }
+          }
+          if (remainingTokens * row.priceUsd < 5) break;
         }
       }
     } else if (row.unhedgedDeltaUsd <= -HEDGE_BATCH_THRESHOLD_USD) {
