@@ -10,13 +10,74 @@ import type { SwapQuote } from "@/lib/types";
 
 const FEE_BPS = BITDECK_SPOT_FEE_BPS; // 8 bps = 0.08%
 
-const GAS_ESTIMATE_BY_CHAIN: Record<number, number> = {
+const NORMAL_GAS_USD_BY_CHAIN: Record<number, number> = {
   1: 2.85,
   8453: 0.02,
   42161: 0.04,
   56: 0.08,
   137: 0.02,
 };
+
+const SWAP_GAS_UNITS_BY_CHAIN: Record<number, number> = {
+  1: 185_000,
+  8453: 180_000,
+  42161: 250_000,
+  56: 180_000,
+  137: 200_000,
+};
+
+const GAS_PRICE_CACHE_TTL_MS = 15_000;
+const gasPriceCache = new Map<number, { wei: bigint; fetchedAt: number }>();
+
+async function fetchLiveChainGasUsd(params: {
+  chainId: number;
+  rpcUrl: string;
+  nativePriceUsd: number;
+}): Promise<{ gasUsd: number; normalGasUsd: number; isLive: boolean }> {
+  const normalGasUsd = NORMAL_GAS_USD_BY_CHAIN[params.chainId] ?? 0.04;
+  const gasUnits = SWAP_GAS_UNITS_BY_CHAIN[params.chainId] ?? 180_000;
+  if (!params.rpcUrl || params.nativePriceUsd <= 0) {
+    return { gasUsd: normalGasUsd, normalGasUsd, isLive: false };
+  }
+
+  let gasPriceWei: bigint | null = null;
+  const cached = gasPriceCache.get(params.chainId);
+  if (cached && Date.now() - cached.fetchedAt < GAS_PRICE_CACHE_TTL_MS) {
+    gasPriceWei = cached.wei;
+  } else {
+    try {
+      const rpcRes = await fetch(params.rpcUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_gasPrice", params: [] }),
+        signal: AbortSignal.timeout(2500),
+      });
+      if (rpcRes.ok) {
+        const data = (await rpcRes.json()) as { result?: string };
+        if (typeof data.result === "string" && data.result.startsWith("0x")) {
+          gasPriceWei = BigInt(data.result);
+          gasPriceCache.set(params.chainId, { wei: gasPriceWei, fetchedAt: Date.now() });
+        }
+      }
+    } catch {
+      gasPriceWei = null;
+    }
+  }
+
+  if (gasPriceWei === null || gasPriceWei <= 0n) {
+    return { gasUsd: normalGasUsd, normalGasUsd, isLive: false };
+  }
+
+  const rawNative = (Number(gasPriceWei) / 1e18) * gasUnits;
+  // Add 20% safety buffer so block-to-block gas spikes don't erode exchange margin
+  const bufferedUsd = rawNative * params.nativePriceUsd * 1.2;
+  const floorUsd = params.chainId === 1 ? 0.25 : 0.01;
+  return {
+    gasUsd: Number(Math.max(floorUsd, bufferedUsd).toFixed(4)),
+    normalGasUsd,
+    isLive: true,
+  };
+}
 
 const CHAIN_ID_TO_NET: Record<number, string> = {
   1: "erc20",
@@ -71,7 +132,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid swap amount or asset symbol." }, { status: 400 });
     }
 
-    // Resolve authoritative prices on server only (never fall back to client-supplied prices)
+    const netId = CHAIN_ID_TO_NET[chainId] || "base";
+    const rt = getEvmRuntimeConfig(netId);
+
+    // Resolve authoritative prices (including chain native gas token) on server only
     const livePrices = await fetchServerLivePrices([
       {
         symbol: sellSym,
@@ -83,6 +147,7 @@ export async function POST(req: NextRequest) {
         contractAddress: body.buyTokenAddress,
         dexChainId: body.buyDexChainId ?? body.dexChainId,
       },
+      { symbol: rt.nativeSymbol },
     ]);
     const sellPriceUsd =
       livePrices[sellSym] ?? (["USDT", "USDC", "DAI", "FDUSD"].includes(sellSym) ? 1 : 0);
@@ -96,9 +161,12 @@ export async function POST(req: NextRequest) {
     const zeroXKey = process.env.ZEROX_API_KEY?.trim();
     const hotTaker =
       process.env.TURNKEY_HOT_WALLET_ADDRESS?.trim() || body.taker?.trim();
-    const netId = CHAIN_ID_TO_NET[chainId] || "base";
-    const rt = getEvmRuntimeConfig(netId);
-    const estGasUsd = GAS_ESTIMATE_BY_CHAIN[chainId] ?? 0.04;
+    const nativePriceUsd = livePrices[rt.nativeSymbol] ?? 0;
+    const { gasUsd: estGasUsd, normalGasUsd } = await fetchLiveChainGasUsd({
+      chainId,
+      rpcUrl: rt.rpcUrl,
+      nativePriceUsd,
+    });
 
     const resolvedSellAddr =
       body.sellTokenAddress ||
@@ -176,16 +244,20 @@ export async function POST(req: NextRequest) {
     if (notionalUsd - totalEstimatedFeeUsd < 0.5) {
       return NextResponse.json(
         {
-          error: `Estimated network fee (~$${estGasUsd.toFixed(2)}) plus 0.08% trading fee (~$${platformFeeUsd.toFixed(4)}) is too high for this $${notionalUsd.toFixed(2)} trade on ${rt.chain.name}. Please increase your swap amount.`,
+          error: `Live ${rt.chain.name} network gas (~$${estGasUsd.toFixed(2)}) is currently too high for this $${notionalUsd.toFixed(2)} trade. Bitrate's trading fee is only 0.08% ($${platformFeeUsd.toFixed(4)}) — the extra cost is charged by the blockchain network itself, not Bitrate. Please increase your swap amount or wait for lower gas.`,
         },
         { status: 400 }
       );
     }
 
     const feeSharePct = (totalEstimatedFeeUsd / notionalUsd) * 100;
-    const feeWarning =
-      feeSharePct >= 15
-        ? `High network fee warning: ~$${estGasUsd.toFixed(2)} ${rt.chain.name} gas + $${platformFeeUsd.toFixed(4)} fee is ${feeSharePct.toFixed(1)}% of this $${notionalUsd.toFixed(2)} trade. All fees are deducted from your output.`
+    const isGasSpike =
+      estGasUsd >= Math.max(normalGasUsd * 1.8, normalGasUsd + 0.5) ||
+      (chainId === 1 && estGasUsd >= 5);
+    const feeWarning = isGasSpike
+      ? `High network gas alert: Live ${rt.chain.name} gas is currently ~$${estGasUsd.toFixed(2)} (normally ~$${normalGasUsd.toFixed(2)}). Bitrate's own fee is still just 0.08% ($${platformFeeUsd.toFixed(4)}) — the extra charge goes directly to the blockchain network due to congestion, not to Bitrate.`
+      : feeSharePct >= 15
+        ? `High network fee notice: Live ${rt.chain.name} gas (~$${estGasUsd.toFixed(2)}) plus Bitrate's 0.08% fee ($${platformFeeUsd.toFixed(4)}) is ${feeSharePct.toFixed(1)}% of this $${notionalUsd.toFixed(2)} trade. Bitrate only keeps the 0.08% — gas goes to the blockchain network.`
         : undefined;
 
     if (netBuyAmount <= 0) {
