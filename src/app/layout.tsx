@@ -11,11 +11,11 @@ import "./globals.css";
 export const metadata: Metadata = {
   metadataBase: new URL("https://www.bitratedex.com"),
   title: {
-    default: "Bitrate — Zero-KYC Crypto Spot Exchange & Instant Token Swap",
+    default: "Bitrate DEX — Bitrate Exchange | Zero-KYC Crypto Spot Exchange",
     template: "%s | Bitrate",
   },
   description:
-    "Bitrate (bitratedex.com) is a Zero-KYC crypto spot exchange and instant token swap. Claim 2,000 BRT on sign up + 1,000 BRT per referral, and trade 680+ pairs with 0.08% fees.",
+    "Bitrate (Bitrate Exchange / Bitrate DEX at bitratedex.com) is a Zero-KYC crypto spot exchange and instant token swap. Claim 2,000 BRT on sign up + 1,000 BRT per referral, and trade 600+ pairs with 0.08% fees.",
   keywords: [
     "Bitrate",
     "Bitrate exchange",
@@ -32,9 +32,6 @@ export const metadata: Metadata = {
     "BRT token",
   ],
   applicationName: "Bitrate",
-  alternates: {
-    canonical: "https://www.bitratedex.com",
-  },
   robots: {
     index: true,
     follow: true,

@@ -3,8 +3,11 @@ import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
 
 export const metadata = {
-  title: "Terms of Service — Bitrate",
-  description: "Terms of Service, Spot fee schedule, custody model, and risk disclosures for Bitrate Exchange.",
+  title: "Terms of Service",
+  description: "Terms of Service, 0.08% Spot fee schedule, custody model, and risk disclosures for Bitrate Exchange (bitratedex.com).",
+  alternates: {
+    canonical: "https://www.bitratedex.com/terms",
+  },
 };
 
 export default function TermsOfServicePage() {

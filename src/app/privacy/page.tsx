@@ -3,8 +3,11 @@ import Link from "next/link";
 import { Lock, ShieldCheck } from "lucide-react";
 
 export const metadata = {
-  title: "Privacy Policy — Bitrate",
-  description: "How Bitrate handles Google Sign-In metadata, deposit addresses, and zero-KYC trading privacy.",
+  title: "Privacy Policy",
+  description: "How Bitrate Exchange (bitratedex.com) handles Google Sign-In metadata, deposit addresses, and zero-KYC trading privacy.",
+  alternates: {
+    canonical: "https://www.bitratedex.com/privacy",
+  },
 };
 
 export default function PrivacyPolicyPage() {

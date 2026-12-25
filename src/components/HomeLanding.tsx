@@ -14,8 +14,8 @@ import { useWallet } from "./WalletContext";
 
 const FAQS = [
   {
-    q: "What is Bitrate and how is it different?",
-    a: "Bitrate is a zero-KYC crypto spot exchange modeled on Binance's trading workflow. Sign in with Google to get an instant trading account and unique per-coin deposit addresses without uploading ID documents or connecting fiat banks.",
+    q: "What is Bitrate Exchange (Bitrate DEX) and how is it different?",
+    a: "Bitrate Exchange (also known as Bitrate DEX at bitratedex.com) is a zero-KYC crypto spot exchange modeled on Binance's trading workflow. Sign in with Google to get an instant trading account and unique per-coin deposit addresses without uploading ID documents or connecting fiat banks.",
   },
   {
     q: "Do I need KYC or fiat cash to start trading?",
@@ -110,11 +110,14 @@ export function HomeLanding() {
         {/* Left Hero Column */}
         <div className="min-w-0 space-y-6 lg:col-span-6">
           <div className="space-y-2">
+            <div className="text-xs font-bold uppercase tracking-[0.18em] text-[#848e9c]">
+              Bitrate Exchange · Bitrate DEX (bitratedex.com)
+            </div>
             <div className="text-4xl font-extrabold tracking-tight text-[#f0b90b] sm:text-5xl tabular-nums">
               {liveCoins.length > 0 ? `${liveCoins.length}+ PAIRS` : "600+ PAIRS"}
             </div>
             <h1 className="text-4xl font-extrabold leading-tight tracking-tight text-[#eaecef] sm:text-5xl">
-              TRADE CRYPTO
+              BITRATE — TRADE CRYPTO
               <br />
               WITH ZERO KYC
             </h1>
