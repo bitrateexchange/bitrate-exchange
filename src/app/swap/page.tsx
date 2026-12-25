@@ -360,6 +360,7 @@ export default function SwapPage() {
                 <span className="font-mono text-[#0ecb81]">
                   {((quote?.platformFeeBps ?? 8) / 100).toFixed(2)}% ({quote ? formatMoney(quote.platformFeeUsd) : "$0.00"})
                   {quote && quote.estimatedGasUsd > 0 ? ` + ~$${quote.estimatedGasUsd.toFixed(2)} est. gas` : ""}
+                  {quote && quote.bridgeFeeUsd && quote.bridgeFeeUsd > 0 ? ` + ~$${quote.bridgeFeeUsd.toFixed(2)} bridge` : ""}
                 </span>
               </div>
               {quote?.feeWarning && (

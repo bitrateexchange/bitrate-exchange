@@ -2,10 +2,16 @@ import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { BITDECK_SPOT_FEE_BPS, MIN_DEPOSIT_USD } from "@/lib/fees";
 import { COIN_NETWORK_MAP } from "@/lib/deposit-networks";
+import { quoteCrossChainBridgeFee } from "@/lib/server/bridge";
 import { fetchServerLivePrices } from "@/lib/server/prices";
 import { signSwapQuote } from "@/lib/server/quote-signer";
 import { checkRateLimit, getClientIp } from "@/lib/server/rate-limit";
-import { getChainMode, getEvmRuntimeConfig, ZEROX_NATIVE_SENTINEL } from "@/lib/server/turnkey";
+import {
+  getChainMode,
+  getEvmHotWalletTokenBalance,
+  getEvmRuntimeConfig,
+  ZEROX_NATIVE_SENTINEL,
+} from "@/lib/server/turnkey";
 import type { SwapQuote } from "@/lib/types";
 
 const FEE_BPS = BITDECK_SPOT_FEE_BPS; // 8 bps = 0.08%
@@ -239,12 +245,45 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Check if Hot MPC lacks local stables on this chain and will need a Relay/LI.FI cross-chain bridge
+    let bridgeFeeUsd = 0;
+    const hotEnvAddr = process.env.TURNKEY_HOT_WALLET_ADDRESS?.trim();
+    if (
+      getChainMode() === "mainnet" &&
+      hotEnvAddr &&
+      hotEnvAddr.startsWith("0x") &&
+      (chainId === 1 || isErc20OnlyToken(sellSym) || isErc20OnlyToken(buySym))
+    ) {
+      try {
+        const hotAddr = hotEnvAddr as `0x${string}`;
+        const [usdtBal, usdcBal] = await Promise.all([
+          getEvmHotWalletTokenBalance({ networkId: netId, symbol: "USDT", address: hotAddr }).catch(() => null),
+          getEvmHotWalletTokenBalance({ networkId: netId, symbol: "USDC", address: hotAddr }).catch(() => null),
+        ]);
+        const localStables = (usdtBal?.balance ?? 0) + (usdcBal?.balance ?? 0);
+        if (localStables < notionalUsd) {
+          const bq = await quoteCrossChainBridgeFee({
+            targetNetworkId: netId,
+            symbol: "USDT",
+            neededAmount: Math.max(5, notionalUsd),
+            assetPriceUsd: 1,
+            hotAddress: hotAddr,
+          }).catch(() => null);
+          if (bq?.available && bq.bridgeFeeUsd > 0) {
+            bridgeFeeUsd = Number(bq.bridgeFeeUsd.toFixed(4));
+          }
+        }
+      } catch {
+        // Non-fatal: continue with gas + 0.08% fee quote
+      }
+    }
+
     const platformFeeUsd = Number(((notionalUsd * FEE_BPS) / 10_000).toFixed(4));
-    const totalEstimatedFeeUsd = Number((platformFeeUsd + estGasUsd).toFixed(4));
+    const totalEstimatedFeeUsd = Number((platformFeeUsd + estGasUsd + bridgeFeeUsd).toFixed(4));
     if (notionalUsd - totalEstimatedFeeUsd < 0.5) {
       return NextResponse.json(
         {
-          error: `Live ${rt.chain.name} network gas (~$${estGasUsd.toFixed(2)}) is currently too high for this $${notionalUsd.toFixed(2)} trade. Bitrate's trading fee is only 0.08% ($${platformFeeUsd.toFixed(4)}) — the extra cost is charged by the blockchain network itself, not Bitrate. Please increase your swap amount or wait for lower gas.`,
+          error: `Live ${rt.chain.name} network gas (~$${estGasUsd.toFixed(2)})${bridgeFeeUsd > 0 ? ` + cross-chain bridge (~$${bridgeFeeUsd.toFixed(2)})` : ""} is currently too high for this $${notionalUsd.toFixed(2)} trade. Bitrate's trading fee is only 0.08% ($${platformFeeUsd.toFixed(4)}) — the extra cost is charged by the blockchain network itself, not Bitrate. Please increase your swap amount or wait for lower gas.`,
         },
         { status: 400 }
       );
@@ -254,18 +293,25 @@ export async function POST(req: NextRequest) {
     const isGasSpike =
       estGasUsd >= Math.max(normalGasUsd * 1.8, normalGasUsd + 0.5) ||
       (chainId === 1 && estGasUsd >= 5);
+    const bridgeNote =
+      bridgeFeeUsd > 0 ? ` + ~$${bridgeFeeUsd.toFixed(2)} cross-chain bridge` : "";
     const feeWarning = isGasSpike
-      ? `High network gas alert: Live ${rt.chain.name} gas is currently ~$${estGasUsd.toFixed(2)} (normally ~$${normalGasUsd.toFixed(2)}). Bitrate's own fee is still just 0.08% ($${platformFeeUsd.toFixed(4)}) — the extra charge goes directly to the blockchain network due to congestion, not to Bitrate.`
+      ? `High network gas alert: Live ${rt.chain.name} gas is currently ~$${estGasUsd.toFixed(2)} (normally ~$${normalGasUsd.toFixed(2)})${bridgeNote}. Bitrate's own fee is still just 0.08% ($${platformFeeUsd.toFixed(4)}) — the extra charge goes directly to the blockchain network/bridge due to congestion, not to Bitrate.`
       : feeSharePct >= 15
-        ? `High network fee notice: Live ${rt.chain.name} gas (~$${estGasUsd.toFixed(2)}) plus Bitrate's 0.08% fee ($${platformFeeUsd.toFixed(4)}) is ${feeSharePct.toFixed(1)}% of this $${notionalUsd.toFixed(2)} trade. Bitrate only keeps the 0.08% — gas goes to the blockchain network.`
+        ? `High network fee notice: Live ${rt.chain.name} gas (~$${estGasUsd.toFixed(2)})${bridgeNote} plus Bitrate's 0.08% fee ($${platformFeeUsd.toFixed(4)}) is ${feeSharePct.toFixed(1)}% of this $${notionalUsd.toFixed(2)} trade. Bitrate only keeps the 0.08% — network/bridge fees go to the blockchain.`
         : undefined;
 
+    if (netBuyAmount > 0 && bridgeFeeUsd > 0) {
+      netBuyAmount = Math.max(0, netBuyAmount - bridgeFeeUsd / buyPriceUsd);
+      dexCostUsd = Number((estGasUsd + bridgeFeeUsd).toFixed(4));
+    }
+
     if (netBuyAmount <= 0) {
-      const netUsd = Math.max(0, notionalUsd - platformFeeUsd - estGasUsd);
+      const netUsd = Math.max(0, notionalUsd - platformFeeUsd - estGasUsd - bridgeFeeUsd);
       const priceImpactPct = Math.min(1.5, Number((0.02 + notionalUsd / 2_500_000).toFixed(3)));
       const effectiveUsd = netUsd * (1 - priceImpactPct / 100);
       netBuyAmount = effectiveUsd / buyPriceUsd;
-      dexCostUsd = Number(estGasUsd.toFixed(4));
+      dexCostUsd = Number((estGasUsd + bridgeFeeUsd).toFixed(4));
     }
 
     const formattedBuy = Number(netBuyAmount < 1 ? netBuyAmount.toFixed(6) : netBuyAmount.toFixed(4));
@@ -293,6 +339,7 @@ export async function POST(req: NextRequest) {
       platformFeeBps: FEE_BPS,
       platformFeeUsd,
       estimatedGasUsd: estGasUsd,
+      bridgeFeeUsd: bridgeFeeUsd > 0 ? bridgeFeeUsd : undefined,
       feeWarning,
       priceImpactPct: mode === "0x-live" ? 0.04 : Math.min(1.5, Number((0.02 + notionalUsd / 2_500_000).toFixed(3))),
       routeLabel,
