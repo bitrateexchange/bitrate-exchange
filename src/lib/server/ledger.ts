@@ -9,6 +9,8 @@ import {
   BITDECK_SPOT_FEE_RATE,
   BITRATE_LIMIT_MAKER_FEE_RATE,
   BRT_REFERRAL_BONUS,
+  BRT_FIRST_TRADE_BONUS,
+  BRT_PER_TRADE_BONUS,
   BRT_SIGNUP_BONUS,
   computeFixedWithdrawFee,
   DIRECT_COLD_SWEEP_THRESHOLD_USD,
@@ -693,6 +695,13 @@ export async function executeAtomicSpotTrade(params: {
       });
     }
 
+    const priorTradesRes = await client.query<{ cnt: number }>(
+      `SELECT COUNT(*)::int AS cnt FROM trades WHERE uid = $1`,
+      [params.uid]
+    );
+    const isFirstTrade = (priorTradesRes.rows[0]?.cnt ?? 0) === 0;
+    const tradeNotionalUsd = Number((params.sellAmount * authoritativePriceUsd).toFixed(4));
+
     await client.query(
       `INSERT INTO trades (
          id, uid, side, sell_symbol, sell_amount, buy_symbol, buy_amount,
@@ -715,6 +724,20 @@ export async function executeAtomicSpotTrade(params: {
         quoteId,
       ]
     );
+
+    if (tradeNotionalUsd >= MIN_DEPOSIT_USD) {
+      const tradeRewardBrt = isFirstTrade ? BRT_FIRST_TRADE_BONUS : BRT_PER_TRADE_BONUS;
+      await applyBalanceDelta(client, {
+        uid: params.uid,
+        symbol: "BRT",
+        delta: tradeRewardBrt,
+        entryType: isFirstTrade ? "FIRST_TRADE_BONUS" : "TRADE_REWARD",
+        referenceId: tradeId,
+        note: isFirstTrade
+          ? `First trade reward (+${BRT_FIRST_TRADE_BONUS} BRT)`
+          : `Trade reward (+${BRT_PER_TRADE_BONUS} BRT)`,
+      });
+    }
 
     const balRes = await client.query<{ symbol: string; balance: string }>(
       `SELECT symbol, balance FROM spot_balances WHERE uid = $1 AND balance > 0`,

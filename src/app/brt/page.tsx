@@ -17,7 +17,12 @@ import {
   Users,
 } from "lucide-react";
 import { useWallet } from "@/components/WalletContext";
-import { BRT_REFERRAL_BONUS, BRT_SIGNUP_BONUS } from "@/lib/fees";
+import {
+  BRT_FIRST_TRADE_BONUS,
+  BRT_PER_TRADE_BONUS,
+  BRT_REFERRAL_BONUS,
+  BRT_SIGNUP_BONUS,
+} from "@/lib/fees";
 
 export default function BrtTokenPage() {
   const { account, sandboxBalances, referralStats, openWalletModal } = useWallet();
@@ -30,7 +35,7 @@ export default function BrtTokenPage() {
     const shareMessage = [
       "Join me on Bitrate Exchange — a fast, Zero-KYC crypto spot exchange with 0.08% trading fees and 680+ pairs.",
       "",
-      `Sign up with my invite link to claim ${BRT_SIGNUP_BONUS.toLocaleString()} BRT tokens free, and earn ${BRT_REFERRAL_BONUS.toLocaleString()} BRT for every friend you invite:`,
+      `Sign up with my invite link to claim ${BRT_SIGNUP_BONUS.toLocaleString()} BRT tokens free, earn ${BRT_REFERRAL_BONUS.toLocaleString()} BRT for every friend you invite, plus ${BRT_FIRST_TRADE_BONUS} BRT on your first trade and ${BRT_PER_TRADE_BONUS} BRT on every trade after:`,
       referralUrl,
     ].join("\n");
     await navigator.clipboard.writeText(shareMessage);
@@ -109,6 +114,14 @@ export default function BrtTokenPage() {
               <div className="flex justify-between">
                 <span className="text-[#848e9c]">Signup Reward</span>
                 <span className="font-mono font-semibold text-[#0ecb81]">+2,000 BRT</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#848e9c]">First Trade Reward</span>
+                <span className="font-mono font-semibold text-[#0ecb81]">+{BRT_FIRST_TRADE_BONUS} BRT</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#848e9c]">Per Trade Reward</span>
+                <span className="font-mono font-semibold text-[#0ecb81]">+{BRT_PER_TRADE_BONUS} BRT</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[#848e9c]">Current Market Value</span>
@@ -246,8 +259,8 @@ export default function BrtTokenPage() {
         {[
           {
             icon: Gift,
-            title: "2,000 BRT Signup Drop",
-            desc: "Automatically credited once per Google-verified account as soon as onboarding completes.",
+            title: "Earn BRT Every Trade",
+            desc: `Get 2,000 BRT on signup, +${BRT_FIRST_TRADE_BONUS} BRT on your first trade ($5+), and +${BRT_PER_TRADE_BONUS} BRT on every trade after.`,
           },
           {
             icon: Lock,
